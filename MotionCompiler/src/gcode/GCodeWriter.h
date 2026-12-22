@@ -8,8 +8,8 @@
 
 struct GCodeConfig {
     // Скорости (мм/мин)
-    double feedDraw = 8000.0;
-    double feedTravel = 8000.0;
+    double feedDraw = 16000.0; // was 8000.0
+    double feedTravel = 16000.0; // was 8000.0
 
     // Серво Z
     double zUpAngle = 2.0;
