@@ -10,7 +10,7 @@
 
 // Motion transport protocol
 
-constexpr size_t MAX_BLE_PACKET_SIZE = 32;
+constexpr size_t MAX_BLE_PACKET_SIZE = 152;
 
 constexpr uint8_t MOTION_TRANSPORT_PREFIX = 0x06;
 constexpr uint8_t CMD_MOTION_BLOCK = 0x02;
@@ -30,13 +30,17 @@ constexpr size_t MOTION_SEGMENT_SIZE = 6;
 constexpr size_t MAX_SEGMENTS_PER_PACKET =
 (MAX_BLE_PACKET_SIZE - MOTION_PACKET_HEADER_SIZE) / MOTION_SEGMENT_SIZE;
 
-static_assert(MAX_SEGMENTS_PER_PACKET == 4,
+static_assert(MAX_SEGMENTS_PER_PACKET == 24,
 	"MAX_SEGMENTS_PER_PACKET must match hub-side parser");
 
 static_assert(
 	MOTION_PACKET_HEADER_SIZE + MAX_SEGMENTS_PER_PACKET * MOTION_SEGMENT_SIZE
 	<= MAX_BLE_PACKET_SIZE,
 	"packet layout must fit into MAX_BLE_PACKET_SIZE");
+
+// Старший бит duration: после отрезка хаб ждёт, пока моторы доедут
+constexpr uint16_t SEGMENT_SETTLE_FLAG = 0x8000;
+constexpr uint16_t SEGMENT_MAX_DURATION_MS = 0x7FFF;
 
 struct PreparedMotionPacket {
 	std::array<uint8_t, MAX_BLE_PACKET_SIZE> data{};
@@ -97,20 +101,15 @@ struct PrinterConfig {
 	// ============================================
 	// Люфт (физическое свойство станка)
 	// ============================================
-	double backlashXMm = 8.0;
-	double backlashYMm = 8.0;
+	// ПОЛНЫЙ мёртвый ход в единицах G-code (измерить тестом calib_x / calib_y)
+	double backlashXMm = 30.0; // was 32.0
+	double backlashYMm = 45.0; // was 32.0
 
-	// Гистерезис направления: минимальное чистое движение в обратную
-	// сторону (мм), после которого фиксируется реальный флип.
-	// 0 — без гистерезиса (как раньше). 0.6 мм при stepsPerMm=5 = 3 шага.
-	double backlashMinFlipMm = 0.6;
+	// Откат меньше этого считается дрожанием контура
+	double backlashMinFlipMm = 1.5;
 
-	// Максимум "лишних" шагов мотора на один под-сегмент при сплите.
-	// 3 шага = ~0.6 мм при stepsPerMm=5 — перо почти не искажается.
-	int32_t backlashSplitThresholdSteps = 3;
-
-	// Верхняя граница числа под-сегментов при сплите.
-	size_t maxBacklashSubSegments = 16;
+	// Скорость выбора люфта, шагов/с
+	double backlashTakeupVelocity = 700.0;
 };
 
 // ============================================================
