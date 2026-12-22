@@ -178,7 +178,7 @@ namespace LPStudio
             {
                 // Launch buttons and other interactive elements
                 if (!(childControl is Button) &&
-                    !(childControl is TextBox) &&
+                    !(childControl is TextBoxBase) &&
                     !(childControl is ComboBox) &&
                     !(childControl is CheckBox) &&
                     !(childControl is RadioButton))

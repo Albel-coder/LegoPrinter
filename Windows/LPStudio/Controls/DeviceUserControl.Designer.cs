@@ -35,7 +35,7 @@
             this.labelConnectionHead = new System.Windows.Forms.Label();
             this.connectButton = new System.Windows.Forms.Button();
             this.panelConsole = new System.Windows.Forms.Panel();
-            this.textBoxConsole = new System.Windows.Forms.TextBox();
+            this.textBoxConsole = new System.Windows.Forms.RichTextBox();
             this.panel2 = new System.Windows.Forms.Panel();
             this.labelConsoleHead = new System.Windows.Forms.Label();
             this.tableLayoutPanel1 = new System.Windows.Forms.TableLayoutPanel();
@@ -146,15 +146,16 @@
             // textBoxConsole
             // 
             this.textBoxConsole.BackColor = System.Drawing.Color.FromArgb(((int)(((byte)(38)))), ((int)(((byte)(38)))), ((int)(((byte)(41)))));
+            this.textBoxConsole.BorderStyle = System.Windows.Forms.BorderStyle.None;
             this.textBoxConsole.Dock = System.Windows.Forms.DockStyle.Fill;
             this.textBoxConsole.ForeColor = System.Drawing.Color.FromArgb(((int)(((byte)(150)))), ((int)(((byte)(150)))), ((int)(((byte)(150)))));
             this.textBoxConsole.Location = new System.Drawing.Point(0, 38);
-            this.textBoxConsole.Multiline = true;
             this.textBoxConsole.Name = "textBoxConsole";
             this.textBoxConsole.ReadOnly = true;
-            this.textBoxConsole.ScrollBars = System.Windows.Forms.ScrollBars.Vertical;
+            this.textBoxConsole.ScrollBars = System.Windows.Forms.RichTextBoxScrollBars.Vertical;
             this.textBoxConsole.Size = new System.Drawing.Size(721, 694);
             this.textBoxConsole.TabIndex = 2;
+            this.textBoxConsole.Text = "";
             // 
             // panel2
             // 
@@ -527,7 +528,7 @@
         private System.Windows.Forms.Label labelConnectionHead;
         private System.Windows.Forms.Button connectButton;
         private System.Windows.Forms.Panel panelConsole;
-        private System.Windows.Forms.TextBox textBoxConsole;
+        private System.Windows.Forms.RichTextBox textBoxConsole;
         private System.Windows.Forms.Panel panel2;
         private System.Windows.Forms.Label labelConsoleHead;
         private System.Windows.Forms.TableLayoutPanel tableLayoutPanel1;

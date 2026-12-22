@@ -142,7 +142,7 @@ namespace LPStudio
                 SetConnectUi("Connecting", Color.FromArgb(227, 235, 12));
 
                 bool connected = await Task.Run(() => printerController.ConnectAuto(10000, true));
-            
+
                 if (!connected)
                 {
                     MessageBox.Show("No hub found!");
@@ -151,14 +151,14 @@ namespace LPStudio
                 }
 
                 string address = printerController.GetConnectedAddress();
-                if (string.IsNullOrWhiteSpace (address))
+                if (string.IsNullOrWhiteSpace(address))
                 {
                     throw new Exception("Connected, but address is empty");
                 }
 
                 SetConnectUi("Checking hub mode...", Color.FromArgb(227, 235, 12));
                 var mode = await Task.Run(() => printerController.DetectHubMode(address));
-            
+
                 if (mode == PrinterController.HubMode.Bootloader || mode == PrinterController.HubMode.LegoOfficial)
                 {
                     var result = MessageBox.Show("This hub needs to be flashed with firmware to work with the printer\n\nDo you want to install the firmware now?", "Firmware required", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
@@ -167,7 +167,7 @@ namespace LPStudio
                     {
                         await DisconnectSafe();
                         ResetConnectUi();
-                        return;                    
+                        return;
                     }
 
                     SetConnectUi("Installing firmware...", Color.FromArgb(225, 165, 0));
@@ -191,7 +191,7 @@ namespace LPStudio
                     if (!runtimeUp)
                     {
                         MessageBox.Show("Hub did not come back in Pybricks runtime mode after flashing.\n\nTry power-cycling it once", "Runtime not ready", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                        
+
                         await DisconnectSafe();
                         ResetConnectUi();
                         return;
@@ -273,7 +273,7 @@ namespace LPStudio
         {
             if (isConsoleUpdating) return;
 
-            lock(updateLock)
+            lock (updateLock)
             {
                 if (isConsoleUpdating) return;
                 isConsoleUpdating = true;
@@ -285,7 +285,7 @@ namespace LPStudio
             }
             finally
             {
-                lock(updateLock)
+                lock (updateLock)
                 {
                     isConsoleUpdating = false;
                 }
@@ -357,7 +357,7 @@ namespace LPStudio
             {
                 AppendTextSafe(stringBuilder.ToString());
             }
-        }        
+        }
 
         private void AppendTextSafe(string text)
         {
@@ -413,13 +413,17 @@ namespace LPStudio
         }
         private void LimitLogSize()
         {
-            const int MAX_CHARS = 100000; // Limit by characters, it's faster
+            const int MAX_CHARS = 500000; // Limit by characters, it's faster
             if (textBoxConsole.TextLength > MAX_CHARS)
             {
+                textBoxConsole.ReadOnly = false;
                 // Remove the first 20% of the text
                 textBoxConsole.Select(0, MAX_CHARS / 5);
                 textBoxConsole.SelectedText = "";
-                // The caret will remain at the end, AppendText will continue writing downwards
+                textBoxConsole.ReadOnly = true;
+
+                // Keep the caret at the end so autoscroll continues properly
+                textBoxConsole.SelectionStart = textBoxConsole.TextLength;
             }
         }
         public bool AutoScrollEnabled { get; set; } = true;
