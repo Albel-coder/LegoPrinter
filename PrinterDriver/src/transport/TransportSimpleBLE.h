@@ -1,14 +1,14 @@
 #pragma once
 
 #include "../core/driver/interfaces/ITransport.h"
-#include "../logging/LogManager.h"
+#include <SimpleBLE/SimpleBLE.h>
 
-#include <simpleble/SimpleBLE.h>
 #include <atomic>
+#include <cstdint>
 #include <map>
 #include <mutex>
+#include <string>
 #include <thread>
-#include <tuple>
 #include <vector>
 
 class TransportSimpleBLE : public ITransport {
@@ -16,13 +16,7 @@ public:
     TransportSimpleBLE();
     ~TransportSimpleBLE() override;
 
-    // Disable copying and moving
-    TransportSimpleBLE(const TransportSimpleBLE&) = delete;
-    TransportSimpleBLE& operator=(const TransportSimpleBLE&) = delete;
-    TransportSimpleBLE(TransportSimpleBLE&&) = delete;
-    TransportSimpleBLE& operator=(TransportSimpleBLE&&) = delete;
-
-    // ITransport implementation
+    // ITransport
     bool startScan(int timeoutSeconds) override;
     void stopScan() override;
     std::vector<DeviceInfo> getScanResults() const override;
@@ -33,54 +27,53 @@ public:
     std::string getConnectedAddress() const override;
 
     std::vector<std::string> getServices() const override;
-    std::vector<Characteristic> getCharacteristics(const std::string& serviceUUid) const override;
+    std::vector<Characteristic> getCharacteristics(const std::string& serviceUuid) const override;
 
     bool read(const Characteristic& characteristic, std::vector<uint8_t>& out) override;
-    bool write(const Characteristic& characteristic, const uint8_t* data, size_t length, bool withResponse = true) override;
-
+    bool write(const Characteristic& characteristic, const uint8_t* data, size_t length, bool withResponse) override;
     bool subscribe(const Characteristic& characteristic, DataCallback callback) override;
     bool unsubscribe(const Characteristic& characteristic) override;
 
     size_t getMaxWriteSize() const override;
-
     void setConnectionCallback(ConnectionCallback callback) override;
-    const char* getName() const override { return "SimpleBLE"; }
+
+    const char* getName() const override;
 
 private:
     struct CharKey {
         std::string serviceUuid;
         std::string characteristicUuid;
 
-        bool operator<(const CharKey& other) const {
-            return std::tie(serviceUuid, characteristicUuid) <
-                   std::tie(other.serviceUuid, other.characteristicUuid);
+        bool operator<(const CharKey& o) const {
+            if (serviceUuid != o.serviceUuid) return serviceUuid < o.serviceUuid;
+            return characteristicUuid < o.characteristicUuid;
         }
     };
 
-    void scanWorker(int timeoutSeconds);
+    bool snapshotPeripheral(SimpleBLE::Peripheral& out) const;
     bool findPeripheralByAddress(const std::string& address, SimpleBLE::Peripheral& out);
     void cacheServicesAndCharacteristics();
-    void clearCache();
+    void clearCacheLocked();                            // без мьютекса; вызывать под stateMutex
     void dispatchNotification(const Characteristic& characteristic, const std::vector<uint8_t>& data);
+    void scanWorker(int timeoutSeconds);
 
-private:
     mutable std::mutex stateMutex;
-    std::atomic<bool> scanning{ false };
-    std::atomic<bool> stopScanRequested{ false };
-    std::thread scanThread;
 
-    std::vector<DeviceInfo> scanResults;
-
-    SimpleBLE::Adapter adapter;
     SimpleBLE::Peripheral peripheral;
     std::string connectedAddress;
+    size_t maxWriteSize = 20;
 
-    ConnectionCallback connectionCallback;
-    std::map<std::string, std::vector<Characteristic>> cachedCharacteristics;
     std::vector<std::string> cachedServices;
+    std::map<std::string, std::vector<Characteristic>> cachedCharacteristics;
     std::map<CharKey, DataCallback> subscriptions;
 
+    ConnectionCallback connectionCallback;
+
+    std::vector<DeviceInfo> scanResults;
     std::map<std::string, SimpleBLE::Peripheral> discoveredPeripherals;
 
-    size_t maxWriteSize = 32;
+    std::atomic<bool> stopScanRequested{ false };
+    std::atomic<bool> scanning{ false };
+    std::thread scanThread;
+    SimpleBLE::Adapter adapter;
 };

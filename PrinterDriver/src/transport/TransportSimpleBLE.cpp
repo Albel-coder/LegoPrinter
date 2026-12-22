@@ -1,4 +1,5 @@
 #include "TransportSimpleBLE.h"
+#include "../logging/LogManager.h"
 
 #include <algorithm>
 #include <chrono>
@@ -13,9 +14,16 @@ TransportSimpleBLE::~TransportSimpleBLE() {
     disconnect();
 }
 
+bool TransportSimpleBLE::snapshotPeripheral(SimpleBLE::Peripheral& out) const {
+    std::lock_guard<std::mutex> lock(stateMutex);
+    if (!peripheral.initialized()) return false;
+    out = peripheral;
+    return true;
+}
+
 bool TransportSimpleBLE::startScan(int timeoutSeconds) {
     stopScan();
-    
+
     {
         std::lock_guard<std::mutex> lock(stateMutex);
         scanResults.clear();
@@ -68,22 +76,32 @@ bool TransportSimpleBLE::connect(const std::string& address) {
             return false;
         }
 
-        // В connect() после printerPeripheral.connect():
-        auto mtu = printerPeripheral.mtu();  // SimpleBLE: Peripheral::mtu()
-        LOG_BLUETOOTH("Negotiated MTU = %zu", mtu);
+        const auto mtu = printerPeripheral.mtu();
+        LOG_BLUETOOTH("Negotiated MTU = %zu", static_cast<size_t>(mtu));
 
-        peripheral = printerPeripheral;
-        connectedAddress = address;
-
-        maxWriteSize = 32;
+        {
+            std::lock_guard<std::mutex> lock(stateMutex);
+            peripheral = printerPeripheral;
+            connectedAddress = address;
+            maxWriteSize = mtu > 3 ? static_cast<size_t>(mtu) - 3 : 20;
+        }
         LOG_BLUETOOTH("maxWriteSize = %zu", maxWriteSize);
 
         cacheServicesAndCharacteristics();
 
-        if (connectionCallback) {
-            connectionCallback(true, connectedAddress);
+        ConnectionCallback cb;
+        {
+            std::lock_guard<std::mutex> lock(stateMutex);
+            cb = connectionCallback;
+        }
+        if (cb) {
+            cb(true, address);
         }
         return true;
+    }
+    catch (const std::exception& ex) {
+        LOG_ERROR("TransportSimpleBLE::connect exception: %s", ex.what());
+        return false;
     }
     catch (...) {
         return false;
@@ -93,27 +111,32 @@ bool TransportSimpleBLE::connect(const std::string& address) {
 bool TransportSimpleBLE::disconnect() {
     LOG_BLUETOOTH("TransportSimpleBLE::disconnect: start");
 
+    SimpleBLE::Peripheral p;
+    std::vector<CharKey> keys;
     bool wasConnected = false;
     {
         std::lock_guard<std::mutex> lock(stateMutex);
-        wasConnected = peripheral.initialized() && peripheral.is_connected();
-        if (wasConnected) {
-            for (const auto& [key, cb] : subscriptions) {
-                try {
-                    peripheral.unsubscribe(key.serviceUuid, key.characteristicUuid);
-                }
-                catch (const std::exception& ex) {
-                    LOG_ERROR("Exception during unsubscribe: %s", ex.what());
-                }
-                catch (...) {}
-            }
+        if (peripheral.initialized()) {
+            p = peripheral;
+            try { wasConnected = p.is_connected(); }
+            catch (...) { wasConnected = false; }
         }
+        for (const auto& kv : subscriptions) keys.push_back(kv.first);
     }
 
     if (wasConnected) {
+        for (const auto& key : keys) {
+            try {
+                p.unsubscribe(key.serviceUuid, key.characteristicUuid);
+            }
+            catch (const std::exception& ex) {
+                LOG_ERROR("Exception during unsubscribe: %s", ex.what());
+            }
+            catch (...) {}
+        }
         try {
             LOG_BLUETOOTH("Calling peripheral.disconnect()");
-            peripheral.disconnect();
+            p.disconnect();
             LOG_BLUETOOTH("peripheral.disconnect() returned");
         }
         catch (const std::exception& ex) {
@@ -124,16 +147,19 @@ bool TransportSimpleBLE::disconnect() {
         }
     }
 
+    ConnectionCallback cb;
     {
         std::lock_guard<std::mutex> lock(stateMutex);
-        clearCache();
+        subscriptions.clear();
+        clearCacheLocked();
         connectedAddress.clear();
         peripheral = SimpleBLE::Peripheral();
+        cb = connectionCallback;
     }
 
-    if (connectionCallback) {
+    if (cb) {
         LOG_BLUETOOTH("Calling connectionCallback(false)");
-        connectionCallback(false, "");
+        cb(false, "");
     }
 
     LOG_BLUETOOTH("TransportSimpleBLE::disconnect: exit");
@@ -141,9 +167,10 @@ bool TransportSimpleBLE::disconnect() {
 }
 
 bool TransportSimpleBLE::isConnected() {
-    std::lock_guard<std::mutex> lock(stateMutex);
+    SimpleBLE::Peripheral p;
+    if (!snapshotPeripheral(p)) return false;
     try {
-        return peripheral.initialized() && peripheral.is_connected();
+        return p.is_connected();
     }
     catch (...) {
         return false;
@@ -166,18 +193,15 @@ std::vector<Characteristic> TransportSimpleBLE::getCharacteristics(const std::st
     if (it != cachedCharacteristics.end()) {
         return it->second;
     }
-
     return {};
 }
 
 bool TransportSimpleBLE::read(const Characteristic& characteristic, std::vector<uint8_t>& out) {
-    std::lock_guard<std::mutex> lock(stateMutex);
-    if (!peripheral.is_connected()) {
-        return false;
-    }
-
+    SimpleBLE::Peripheral p;
+    if (!snapshotPeripheral(p)) return false;
     try {
-        out = peripheral.read(characteristic.serviceUUid, characteristic.characteristicUuid);
+        if (!p.is_connected()) return false;
+        out = p.read(characteristic.serviceUUid, characteristic.characteristicUuid);
         return true;
     }
     catch (...) {
@@ -186,23 +210,30 @@ bool TransportSimpleBLE::read(const Characteristic& characteristic, std::vector<
 }
 
 bool TransportSimpleBLE::write(const Characteristic& characteristic, const uint8_t* data, size_t length, bool withResponse) {
-    std::lock_guard<std::mutex> lock(stateMutex);
-    if (!peripheral.is_connected()) {
+    // write_request блокируется на время ответа (RTT, десятки мс). Раньше шёл под
+    // stateMutex, а dispatchNotification() брал тот же мьютекс — уведомления хаба стояли всё это время.
+    SimpleBLE::Peripheral p;
+    if (!snapshotPeripheral(p)) {
         LOG_ERROR("TransportSimpleBLE::write: peripheral not connected");
         return false;
     }
 
     try {
+        if (!p.is_connected()) {
+            LOG_ERROR("TransportSimpleBLE::write: peripheral not connected");
+            return false;
+        }
         std::vector<uint8_t> payload(data, data + length);
         if (withResponse) {
-            peripheral.write_request(characteristic.serviceUUid, characteristic.characteristicUuid, payload);
+            p.write_request(characteristic.serviceUUid, characteristic.characteristicUuid, payload);
         }
         else {
             try {
-                peripheral.write_command(characteristic.serviceUUid, characteristic.characteristicUuid, payload);
+                p.write_command(characteristic.serviceUUid, characteristic.characteristicUuid, payload);
             }
             catch (const std::exception& ex) {
                 LOG_WARNING("write_command exception: %s", ex.what());
+                return false;
             }
         }
         return true;
@@ -211,24 +242,27 @@ bool TransportSimpleBLE::write(const Characteristic& characteristic, const uint8
         LOG_ERROR("TransportSimpleBLE::write exception: %s", ex.what());
         return false;
     }
+    catch (...) {
+        return false;
+    }
 }
 
 bool TransportSimpleBLE::subscribe(const Characteristic& characteristic, DataCallback callback) {
-    if (!peripheral.is_connected()) {
-        return false;
-    }
+    SimpleBLE::Peripheral p;
+    if (!snapshotPeripheral(p)) return false;
 
     try {
+        if (!p.is_connected()) return false;
         CharKey key{ characteristic.serviceUUid, characteristic.characteristicUuid };
         {
             std::lock_guard<std::mutex> lock(stateMutex);
             subscriptions[key] = std::move(callback);
         }
 
-        peripheral.notify(characteristic.serviceUUid, characteristic.characteristicUuid, 
+        p.notify(characteristic.serviceUUid, characteristic.characteristicUuid,
             [this, characteristic](const std::vector<uint8_t>& data) {
-            dispatchNotification(characteristic, data);
-        });
+                dispatchNotification(characteristic, data);
+            });
 
         return true;
     }
@@ -238,17 +272,17 @@ bool TransportSimpleBLE::subscribe(const Characteristic& characteristic, DataCal
 }
 
 bool TransportSimpleBLE::unsubscribe(const Characteristic& characteristic) {
-    if (!peripheral.is_connected()) {
-        return false;
-    }
+    SimpleBLE::Peripheral p;
+    if (!snapshotPeripheral(p)) return false;
 
     try {
+        if (!p.is_connected()) return false;
         CharKey key{ characteristic.serviceUUid, characteristic.characteristicUuid };
         {
             std::lock_guard<std::mutex> lock(stateMutex);
             subscriptions.erase(key);
         }
-        peripheral.unsubscribe(characteristic.serviceUUid, characteristic.characteristicUuid);
+        p.unsubscribe(characteristic.serviceUUid, characteristic.characteristicUuid);
         return true;
     }
     catch (...) {
@@ -266,6 +300,10 @@ void TransportSimpleBLE::setConnectionCallback(ConnectionCallback callback) {
     connectionCallback = std::move(callback);
 }
 
+const char* TransportSimpleBLE::getName() const {
+    return "SimpleBLE";
+}
+
 void TransportSimpleBLE::scanWorker(int timeoutSeconds) {
     try {
         auto adapters = SimpleBLE::Adapter::get_adapters();
@@ -275,11 +313,6 @@ void TransportSimpleBLE::scanWorker(int timeoutSeconds) {
         }
 
         LOG_BLUETOOTH("scanWorker: adapters = %zu", adapters.size());
-        for (const auto& device : scanResults) {
-            LOG_BLUETOOTH("scan results: %s [%s] rssi = %d",
-                device.name.c_str(),
-                device.rssi);
-        }
 
         adapter = adapters[0];
 
@@ -290,9 +323,7 @@ void TransportSimpleBLE::scanWorker(int timeoutSeconds) {
             device.rssi = static_cast<int16_t>(scannedPeripheral.rssi());
 
             LOG_BLUETOOTH("scan found: name = '%s' address = %s, rssi = %d",
-                scannedPeripheral.identifier().c_str(),
-                scannedPeripheral.address().c_str(),
-                static_cast<int>(scannedPeripheral.rssi()));
+                device.name.c_str(), device.address.c_str(), static_cast<int>(device.rssi));
 
             for (const auto& md : scannedPeripheral.manufacturer_data()) {
                 device.manufacturerData[md.first] = md.second;
@@ -300,17 +331,18 @@ void TransportSimpleBLE::scanWorker(int timeoutSeconds) {
 
             {
                 std::lock_guard<std::mutex> lock(stateMutex);
+                const std::string address = device.address;
                 auto it = std::find_if(scanResults.begin(), scanResults.end(), [&](const DeviceInfo& otherDevice) {
-                    return otherDevice.address == device.address;
-                });
+                    return otherDevice.address == address;
+                    });
 
                 if (it == scanResults.end()) {
                     scanResults.push_back(std::move(device));
                 }
 
-                discoveredPeripherals[device.address] = scannedPeripheral;
+                discoveredPeripherals[address] = scannedPeripheral;
             }
-        });
+            });
 
         adapter.scan_start();
 
@@ -327,7 +359,7 @@ void TransportSimpleBLE::scanWorker(int timeoutSeconds) {
     catch (...) {
         try {
             adapter.scan_stop();
-        } 
+        }
         catch (...) {}
     }
 
@@ -335,20 +367,21 @@ void TransportSimpleBLE::scanWorker(int timeoutSeconds) {
 }
 
 bool TransportSimpleBLE::findPeripheralByAddress(const std::string& address, SimpleBLE::Peripheral& out) {
-    std::lock_guard<std::mutex> lock(stateMutex);
     try {
         auto adapters = SimpleBLE::Adapter::get_adapters();
         if (adapters.empty()) return false;
 
-        adapter = adapters[0];
-        adapter.scan_start();
+        SimpleBLE::Adapter localAdapter = adapters[0];
+        localAdapter.scan_start();
         std::this_thread::sleep_for(2s);
-        adapter.scan_stop();
+        localAdapter.scan_stop();
 
-        auto peripherals = adapter.scan_get_results();
+        auto peripherals = localAdapter.scan_get_results();
         for (auto& p : peripherals) {
             if (p.address() == address) {
                 out = p;
+                std::lock_guard<std::mutex> lock(stateMutex);
+                adapter = localAdapter;
                 return true;
             }
         }
@@ -361,26 +394,30 @@ bool TransportSimpleBLE::findPeripheralByAddress(const std::string& address, Sim
 }
 
 void TransportSimpleBLE::cacheServicesAndCharacteristics() {
-    std::lock_guard<std::mutex> lock(stateMutex);
-    cachedCharacteristics.clear();
-    cachedCharacteristics.clear();
+    SimpleBLE::Peripheral p;
+    if (!snapshotPeripheral(p)) return;
 
+    std::vector<std::string> services;
+    std::map<std::string, std::vector<Characteristic>> chars;
     try {
-        for (auto& service : peripheral.services()) {
-            cachedServices.push_back(service.uuid());
+        for (auto& service : p.services()) {
+            services.push_back(service.uuid());
 
-            std::vector<Characteristic> chars;
+            std::vector<Characteristic> list;
             for (auto& characteristic : service.characteristics()) {
-                chars.push_back(Characteristic{ service.uuid(), characteristic.uuid() });
+                list.push_back(Characteristic{ service.uuid(), characteristic.uuid() });
             }
-            cachedCharacteristics[service.uuid()] = std::move(chars);
+            chars[service.uuid()] = std::move(list);
         }
     }
     catch (...) {}
+
+    std::lock_guard<std::mutex> lock(stateMutex);
+    cachedServices = std::move(services);
+    cachedCharacteristics = std::move(chars);
 }
 
-void TransportSimpleBLE::clearCache() {
-    std::lock_guard<std::mutex> lock(stateMutex);
+void TransportSimpleBLE::clearCacheLocked() {
     cachedCharacteristics.clear();
     cachedServices.clear();
 }
