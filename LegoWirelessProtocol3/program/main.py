@@ -19,7 +19,11 @@ clock = StopWatch()
 # ============================================================
 # VERSION
 # ============================================================
-FIRMWARE_VERSION = "fw-2026-10-15-nonblocking"
+FIRMWARE_VERSION = "fw-2026-12-21-settle"
+
+SETTLE_FLAG       = 0x8000  # старший бит duration
+SETTLE_TOL        = 4       # градусы мотора
+SETTLE_TIMEOUT_MS = 400
 
 # ============================================================
 # XY RING BUFFER (BYTEARRAY 6 BYTES/REC)
@@ -445,6 +449,21 @@ async def receiver():
             rx_byte_count = 0
 
 # ============================================================
+# SETTLE: ждём, пока моторы реально доедут до цели
+# ============================================================
+async def settle(x, y):
+    start = clock.time()
+    while clock.time() - start < SETTLE_TIMEOUT_MS:
+        if abs(x - motor_x.angle()) <= SETTLE_TOL and abs(y - motor_y.angle()) <= SETTLE_TOL:
+            return
+        motor_x.track_target(x)
+        motor_y.track_target(y)
+        process_flow_state()
+        await wait(4)
+    usys.stdout.write("SETTLE_TIMEOUT err=%d,%d\n" %
+                      (x - motor_x.angle(), y - motor_y.angle()))
+
+# ============================================================
 # EXECUTOR
 # ============================================================
 async def smooth_executor():
@@ -492,13 +511,7 @@ async def smooth_executor():
         if not _z_move_active and z_count > 0:
             angle, after_xy = z_peek()
             if executed_xy >= after_xy:
-                catchup_start = clock.time()
-                while clock.time() - catchup_start < 200:
-                    err_x = current_x - motor_x.angle()
-                    err_y = current_y - motor_y.angle()
-                    if abs(err_x) < 0.5 and abs(err_y) < 0.5:
-                        break
-                    await wait(2)
+                await settle(current_x, current_y)
 
                 z_get()
                 motor_z.run_target(Z_SPEED, angle, then=Stop.HOLD, wait=False)
@@ -527,6 +540,8 @@ async def smooth_executor():
             await wait(1)
             continue
 
+        need_settle  = duration_ms & SETTLE_FLAG
+        duration_ms &= SETTLE_FLAG - 1
         steps        = max(1, int(round(duration_ms / UPDATE_MS)))
         step_time_ms = duration_ms / steps
         dx = target_x - current_x
@@ -554,6 +569,8 @@ async def smooth_executor():
 
         current_x = target_x
         current_y = target_y
+        if need_settle:
+            await settle(current_x, current_y)
         executed_xy += 1
         segment_count += 1
 
