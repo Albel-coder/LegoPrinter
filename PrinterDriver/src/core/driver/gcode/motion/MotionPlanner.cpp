@@ -108,10 +108,18 @@ namespace motion {
             v[i] = junctionVelocity(segments[i - 1], segments[i]);
         }
 
+        for (size_t i = 1; i < N; ++i) {
+            v[i] = std::min(v[i], segments[i - 1].maxExitVelocity);
+        }
+
+        auto accelOf = [&](size_t i) {
+            return segments[i].accel > 0.0 ? segments[i].accel : cfg.maxAccel;
+            };
+
         // 2. Forward pass
         for (size_t i = 0; i < N; ++i) {
             const double vReach = std::sqrt(
-                v[i] * v[i] + 2.0 * cfg.maxAccel * segments[i].length);
+                v[i] * v[i] + 2.0 * accelOf(i) * segments[i].length);
 
             const double vLimit = std::min(
                 segments[i].requestedVelocity, cfg.maxVelocity);
@@ -122,7 +130,7 @@ namespace motion {
         // 3. Backward pass
         for (size_t i = N; i-- > 0; ) {
             const double vReach = std::sqrt(
-                v[i + 1] * v[i + 1] + 2.0 * cfg.maxAccel * segments[i].length);
+                v[i + 1] * v[i + 1] + 2.0 * accelOf(i) * segments[i].length);
             if (v[i] > vReach) v[i] = vReach;
         }
 
@@ -133,12 +141,10 @@ namespace motion {
                 segments[i].requestedVelocity, cfg.maxVelocity);
 
             const ProfileTiming p = computeProfile(
-                segments[i].length, v[i], v[i + 1], vMax, cfg.maxAccel);
+                segments[i].length, v[i], v[i + 1], vMax, accelOf(i));
 
-            result[i].vEntry = v[i];
-            result[i].vExit = v[i + 1];
-            result[i].vPeak = p.vPeak;
-            result[i].durationSec = p.duration;
+            result[i] = { v[i], v[i + 1], p.vPeak, accelOf(i),
+                          p.tAcc, p.tCruise, p.tDec, p.duration };
         }
 
         return result;

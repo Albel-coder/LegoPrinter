@@ -6,115 +6,69 @@
 #include <cstdint>
 #include <string>
 #include <vector>
-#include <array>
 
-// Motion transport protocol
+// ---------------- Протокол "поток траектории" v1 ----------------
+// Первый байт каждой записи в BLE: 0x06 = команда Pybricks WRITE_STDIN.
+// Прошивка хаба его снимает, в stdin он не попадает.
+constexpr uint8_t PYBRICKS_WRITE_STDIN = 0x06;
+constexpr uint8_t STREAM_VERSION = 1;
+constexpr uint8_t CMD_START = 0x10;
+constexpr uint8_t CMD_DATA = 0x11;
+constexpr size_t  MAX_BLE_PACKET_SIZE = 147;   // проверенный на твоём хабе размер
 
-constexpr size_t MAX_BLE_PACKET_SIZE = 152;
-
-constexpr uint8_t MOTION_TRANSPORT_PREFIX = 0x06;
-constexpr uint8_t CMD_MOTION_BLOCK = 0x02;
-constexpr uint8_t CMD_Z = 0x05;
-constexpr uint8_t CMD_SET_START_THRESHOLD = 0x06;
-
-constexpr size_t MOTION_PACKET_HEADER_SIZE = 3;
-// [0] = 0x06
-// [1] = command
-// [2] = segment count
-
-constexpr size_t MOTION_SEGMENT_SIZE = 6;
-// int16 dx
-// int16 dy
-// uint16 duration_ms
-
-constexpr size_t MAX_SEGMENTS_PER_PACKET =
-(MAX_BLE_PACKET_SIZE - MOTION_PACKET_HEADER_SIZE) / MOTION_SEGMENT_SIZE;
-
-static_assert(MAX_SEGMENTS_PER_PACKET == 24,
-	"MAX_SEGMENTS_PER_PACKET must match hub-side parser");
-
-static_assert(
-	MOTION_PACKET_HEADER_SIZE + MAX_SEGMENTS_PER_PACKET * MOTION_SEGMENT_SIZE
-	<= MAX_BLE_PACKET_SIZE,
-	"packet layout must fit into MAX_BLE_PACKET_SIZE");
-
-// Старший бит duration: после отрезка хаб ждёт, пока моторы доедут
-constexpr uint16_t SEGMENT_SETTLE_FLAG = 0x8000;
-constexpr uint16_t SEGMENT_MAX_DURATION_MS = 0x7FFF;
-
-struct PreparedMotionPacket {
-	std::array<uint8_t, MAX_BLE_PACKET_SIZE> data{};
-
-	uint8_t size = 0;
-	uint8_t segmentsCount = 0;
-};
-
-enum class MotionCommandType {
-	XY_PACKET,
-	Z_COMMAND,
-};
-
-struct MotionCommand {
-	MotionCommandType type = MotionCommandType::XY_PACKET;
-	uint16_t packetIndex = 0;
-	int16_t  zAngle = 0;
-	uint32_t afterXY = 0;
-};
+// Запись потока = 2 байта: int8 dx, int8 dy (смещение моторов за SAMPLE_SEC),
+// либо событие: EVENT_MARK, код.
+constexpr double  SAMPLE_SEC = 0.010;
+constexpr uint8_t EVENT_MARK = 0x80;
+constexpr uint8_t EV_PEN_UP = 1;
+constexpr uint8_t EV_PEN_DOWN = 2;
+constexpr uint8_t EV_SYNC = 3;                  // дождаться моторов
+constexpr uint8_t EV_END = 4;
 
 struct MotionProgram {
-	std::vector<PreparedMotionPacket> packets;
-	std::vector<MotionCommand>        commands;
-	size_t   xySegmentCount = 0;
-	size_t   startThreshold = 0;
-	double   estimatedDurationSec = 0.0;
+	std::vector<uint8_t> stream;
+	int16_t  zUpAngle = 90;
+	int16_t  zDownAngle = 0;
+	uint16_t startThreshold = 800;
+	uint16_t syncTolerance = 6;
+	double   estimatedDurationSec = 0.0;        // без времени Z и синхронизаций
+	size_t   takeupsHidden = 0;
+	size_t   takeupsInserted = 0;
 };
 
-// ============================================================
-// Конфигурация станка
-// ============================================================
-
 struct PrinterConfig {
-	// Кинематика
 	double stepsPerMmX = 5.0;
 	double stepsPerMmY = 5.0;
 
-	// Подачи из G-кода
-	double maxFeedrate = 2000.0; // mm/min — для G0
-	double defaultFeedrate = 1000.0; // mm/min — если F не задан
+	double maxFeedrate = 12000.0;       // мм/мин
+	double defaultFeedrate = 1000.0;
 
-	// Z
 	int zUpAngle = 90;
 	int zDownAngle = 0;
 
-	// Порог старта и BLE
-	size_t maxStartThreshold = 1800;
-	size_t startThresholdSafetyMargin = 5;
+	// Планировщик (шаг = градус мотора)
+	double maxAccel = 1000.0;
+	double junctionDeviation = 3.0;
+	double maxVelocitySteps = 1200.0;
+	double junctionMinFactor = 0.0;
 
-	// ============================================
-	// НОВОЕ: физика планировщика
-	// ============================================
-	double maxAccel = 8000.0; // шаги/с²
-	double junctionDeviation = 4.0;    // шагов
-	double maxVelocitySteps = 2200.0; // шагов/с
-	double junctionMinFactor = 0.0;    // 0 = не занижать
-
-	// ============================================
-	// Люфт (физическое свойство станка)
-	// ============================================
-	// ПОЛНЫЙ мёртвый ход в единицах G-code (измерить тестом calib_x / calib_y)
-	double backlashXMm = 30.0; // was 32.0
-	double backlashYMm = 45.0; // was 32.0
-
-	// Откат меньше этого считается дрожанием контура
+	// Люфт: полный мёртвый ход в мм G-code
+	double backlashXMm = 30.0;
+	double backlashYMm = 45.0;
 	double backlashMinFlipMm = 1.5;
 
-	// Скорость выбора люфта, шагов/с
-	double backlashTakeupVelocity = 700.0;
-};
+	double takeupVelocity = 1000.0;     // шаги/с, выбор люфта
+	double takeupAccel = 5000.0;        // в зазоре мотор не нагружен
+	double takeupExitSpeed = 200.0;     // скорость в момент касания зуба
+	double hideToleranceSteps = 2.0;    // насколько ось может "стоять неточно", пока в ней прячется люфт
+	double hideMinRoomRatio = 0.05;     // мин. длина пути пера (в долях люфта), в которой можно спрятать выбор
+	bool   syncAtTakeup = true;         // ждать моторы вокруг отдельного выбора люфта
 
-// ============================================================
-// Компилятор
-// ============================================================
+	double leadTauSec = 0.09;           // упреждение отставания мотора, 0 = выключено
+
+	uint16_t startThreshold = 800;      // записей (8 с движения)
+	uint16_t syncTolerance = 6;         // градусы мотора
+};
 
 class GCodeCompiler {
 public:
@@ -123,43 +77,21 @@ public:
 	bool compile(const std::string& filename, MotionProgram& output);
 
 private:
-	struct RawParsedSegment {
-		struct { int32_t x; int32_t y; } startPoint;
-		struct { int32_t x; int32_t y; } endPoint;
-		double  requestedVelocity = 0.0;
-		bool    isZMove = false;
-		int16_t zAngle = 0;
+	struct Move {
+		bool    isZ = false;
+		bool    penUp = false;           // только для isZ
+		int32_t x0 = 0, y0 = 0, x1 = 0, y1 = 0;   // позиция пера, шаги
+		int32_t ox = 0, oy = 0;          // добавка мотора на выбор люфта
+		double  velocity = 0.0;
+		bool    isTakeup = false;        // отдельный выбор люфта, перо стоит
+		bool    endsTakeup = false;      // в конце отрезка зуб касается рейки
 	};
 
 	PrinterConfig config;
 
-	// Состояние парсера
-	bool   absolute = true;
-	double currentX = 0.0;
-	double currentY = 0.0;
-	double currentZ = 0.0;
-	int32_t currentStepsX = 0;
-	int32_t currentStepsY = 0;
-	double feedrate = 0.0;
-
-	double feedrateG0 = 24000.0;   // rapid (модальный для G0)
-	double feedrateG1 = 1000.0;    // draw (модальный для G1)
-
-	// Счётчик для сборки команд
-	size_t compiledCommandPacketCount = 0;
-
-	void resetState();
-	static std::string trim(const std::string& value);
-
-	bool addXYSegment(int32_t dx, int32_t dy, uint16_t durationMs,
-		MotionProgram& program);
-	bool appendSegmentToPacket(int16_t dx, int16_t dy, uint16_t durationMs,
-		MotionProgram& program);
-	bool addZCommand(int16_t angle, MotionProgram& program);
-	void finalizeCommands(MotionProgram& program);
-	size_t calculateStartThreshold(size_t segmentCount) const;
-
-	void logPlannerDiagnostics(
-		const std::vector<motion::MoveSegment>& moves,
-		const std::vector<motion::PlannedSegment>& planned) const;
+	bool parse(const std::string& filename, std::vector<Move>& moves) const;
+	std::vector<Move> compensate(const std::vector<Move>& in, MotionProgram& program) const;
+	void buildStream(const std::vector<Move>& moves, MotionProgram& program) const;
+	void sampleChunk(std::vector<motion::MoveSegment>& chunk,
+		int32_t& motorX, int32_t& motorY, MotionProgram& program) const;
 };

@@ -5,567 +5,352 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
-#include <cstring>
 #include <fstream>
-#include <limits>
 #include <sstream>
 
-namespace {
-    constexpr double EPSILON = 1e-9;
-    constexpr double MIN_SEGMENT_DURATION_MS = 1.5;
-
-    bool nearlyEqual(double a, double b) {
-        return std::abs(a - b) < EPSILON;
-    }
-
-    bool toUpperCommand(std::string& command) {
-        if (command.empty()) return false;
-        for (char& c : command) {
-            c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
-        }
-        return true;
-    }
-} // namespace
-
 GCodeCompiler::GCodeCompiler(const PrinterConfig& printerConfig)
-    : config(printerConfig)
+	: config(printerConfig)
 {
-    resetState();
 }
 
-void GCodeCompiler::resetState() {
-    absolute = true;
-    currentX = 0.0;
-    currentY = 0.0;
-    currentZ = 0.0;
-    currentStepsX = 0;
-    currentStepsY = 0;
-    feedrate = config.defaultFeedrate;
-    compiledCommandPacketCount = 0;
-    feedrateG0 = config.maxFeedrate;
-    feedrateG1 = config.defaultFeedrate;
-}
-
-std::string GCodeCompiler::trim(const std::string& value) {
-    const size_t start = value.find_first_not_of(" \t\r\n");
-    if (start == std::string::npos) return {};
-    const size_t end = value.find_last_not_of(" \t\r\n");
-    return value.substr(start, end - start + 1);
-}
-
-// ============================================================
-// compile
-// ============================================================
 bool GCodeCompiler::compile(const std::string& filename, MotionProgram& output) {
-    std::ifstream file(filename);
-    if (!file.is_open()) {
-        LOG_ERROR("Cannot open g-code: %s", filename.c_str());
-        return false;
-    }
+	std::vector<Move> moves;
+	if (!parse(filename, moves)) return false;
 
-    output = MotionProgram{};
-    resetState();
+	output = MotionProgram{};
+	output.zUpAngle = static_cast<int16_t>(config.zUpAngle);
+	output.zDownAngle = static_cast<int16_t>(config.zDownAngle);
+	output.startThreshold = config.startThreshold;
+	output.syncTolerance = config.syncTolerance;
 
-    std::vector<RawParsedSegment> rawSegments;
-    std::string line;
+	buildStream(compensate(moves, output), output);
 
-    // ============================================================
-    // ???? 1. ??????? G-CODE
-    // ============================================================
-    while (std::getline(file, line)) {
-        size_t commentPos = line.find(';');
-        if (commentPos != std::string::npos) line.erase(commentPos);
-        line = trim(line);
-        if (line.empty()) continue;
-
-        std::istringstream stream(line);
-        std::string command;
-        if (!(stream >> command)) continue;
-        toUpperCommand(command);
-
-        if (command == "G90") { absolute = true;  continue; }
-        if (command == "G91") { absolute = false; continue; }
-        if (command == "G21") continue;
-        if (command == "M2" || command == "M30") break;
-
-        if (command == "G0" || command == "G1") {
-            double targetX = absolute ? currentX : 0.0;
-            double targetY = absolute ? currentY : 0.0;
-            double targetZ = absolute ? currentZ : 0.0;
-
-            double newFeedrate = -1.0;
-
-            std::string token;
-            while (stream >> token) {
-                char axis = token[0];
-                double value = std::stod(token.substr(1));
-                switch (axis) {
-                case 'X': targetX = absolute ? value : currentX + value; break;
-                case 'Y': targetY = absolute ? value : currentY + value; break;
-                case 'Z': targetZ = absolute ? value : currentZ + value; break;
-                case 'F': newFeedrate = value; break;
-                }
-            }
-
-            if (newFeedrate > 0.0) {
-                if (command == "G0") feedrateG0 = newFeedrate;
-                else                 feedrateG1 = newFeedrate;
-            }
-
-            // --- Z-??????? ---
-            if (!nearlyEqual(targetZ, currentZ)) {
-                int16_t zAngle = targetZ > currentZ
-                    ? static_cast<int16_t>(config.zUpAngle)
-                    : static_cast<int16_t>(config.zDownAngle);
-                RawParsedSegment zSeg;
-                zSeg.isZMove = true;
-                zSeg.zAngle = zAngle;
-                rawSegments.push_back(zSeg);
-                currentZ = targetZ;
-            }
-
-            // --- XY-??????????? ---
-            if (!nearlyEqual(targetX, currentX) || !nearlyEqual(targetY, currentY)) {
-                int32_t targetStepsX = static_cast<int32_t>(
-                    std::lround(targetX * config.stepsPerMmX));
-                int32_t targetStepsY = static_cast<int32_t>(
-                    std::lround(targetY * config.stepsPerMmY));
-
-                const double stepsPerMm =
-                    std::max(config.stepsPerMmX, config.stepsPerMmY);
-                const double moveFeedrate = std::min(
-                    (command == "G0") ? feedrateG0 : feedrateG1, config.maxFeedrate);
-                const double velocityStepsSec =
-                    (moveFeedrate / 60.0) * stepsPerMm;
-
-                RawParsedSegment xySeg;
-                xySeg.startPoint = { currentStepsX, currentStepsY };
-                xySeg.endPoint = { targetStepsX, targetStepsY };
-                xySeg.requestedVelocity = velocityStepsSec;
-                xySeg.isZMove = false;
-                rawSegments.push_back(xySeg);
-
-                currentStepsX = targetStepsX;
-                currentStepsY = targetStepsY;
-                currentX = targetX;
-                currentY = targetY;
-            }
-        }
-
-        // ============================================================
-        // G2 (CW) / G3 (CCW) - ????, ?????????????? ?????????
-        // ============================================================
-        if (command == "G2" || command == "G3") {
-            constexpr double PI = 3.14159265358979323846;
-            const bool clockwise = (command == "G2");
-
-            double targetX = absolute ? currentX : 0.0;
-            double targetY = absolute ? currentY : 0.0;
-            double iOff = 0.0; double jOff = 0.0;
-            double radiusR = 0.0;
-            bool hasX = false; bool hasY = false;
-            bool hasI = false; bool hasJ = false; bool hasR = false;
-            double newFeedrate = -1.0;
-
-            std::string token;
-            while (stream >> token) {
-                char axis = token[0];
-                double value = std::stod(token.substr(1));
-                switch (axis) {
-                case 'X': targetX = absolute ? value : currentX + value; hasX = true; break;
-                case 'Y': targetY = absolute ? value : currentY + value; hasY = true; break;
-                case 'I': iOff = value; hasI = true; break;
-                case 'J': jOff = value; hasJ = true; break;
-                case 'R': radiusR = value; hasR = true; break;
-                case 'F': newFeedrate = value; break;
-                }
-            }
-
-            if (newFeedrate > 0.0) feedrateG1 = newFeedrate;
-
-            const bool fullCircle = (!hasX && !hasY);
-            if (fullCircle) {
-                targetX = currentX;
-                targetY = currentY;
-            }
-
-            // --- ????? ???? ---
-            double cx; double cy;
-            if (hasI || hasJ) {
-                cx = currentX + iOff;
-                cy = currentY + jOff;
-            }
-            else if (hasR) {
-                const double chord = std::hypot(targetX - currentX, targetY - currentY);
-                if (chord < 1e-9) {
-                    LOG_ERROR("G2/G3 with R: start==end (use I/J for full circle)");
-                    return false;
-                }
-                if (chord > 2.0 * std::abs(radiusR) + 1e-6) {
-                    LOG_ERROR("G2/G3 with R: radius too small (chord=%.3f R=%.3f)",
-                        chord, radiusR);
-                    return false;
-                }
-                const double h = std::sqrt(std::max(0.0,
-                    radiusR * radiusR - chord * chord / 4.0));
-                const double mx = (currentX + targetX) / 2.0;
-                const double my = (currentY + targetY) / 2.0;
-                const double ux = (targetY - currentY) / chord;
-                const double uy = -(targetX - currentX) / chord;
-                const double sign = (clockwise == (radiusR > 0)) ? -1.0 : 1.0;
-                cx = mx + sign * h * ux;
-                cy = my + sign * h * uy;
-            }
-            else {
-                LOG_ERROR("G2/G3: neither I/J not R given");
-                return false;
-            }
-
-            const double rStart = std::hypot(currentX - cx, currentY - cy);
-            const double rEnd = std::hypot(targetX - cx, targetY - cy);
-            const double r = (rStart + rEnd) / 2.0;
-            if (r < 1e-6) {
-                LOG_ERROR("G2/G3: zero radius");
-                return false;
-            }
-
-            const double startAngle = std::atan2(currentY - cy, currentX - cx);
-            const double endAngle = std::atan2(targetY - cy, targetX - cx);
-
-            double sweep;
-            if (clockwise) {
-                sweep = endAngle - startAngle;
-                while (sweep >= 0.0) sweep -= 2.0 * PI;
-                if (fullCircle) sweep = -2.0 * PI;
-            }
-            else {
-                sweep = endAngle - startAngle;
-                while (sweep <= 0.0) sweep += 2.0 * PI;
-                if (fullCircle) sweep = 2.0 * PI;
-            }
-
-            // --- ????????????? ---
-            const double ARC_SEGMENT_MM = 0.4;
-            int N = static_cast<int>(std::ceil(std::abs(sweep) * r / ARC_SEGMENT_MM));
-            N = std::max(N, 4);
-            N = std::min(N, 512);
-
-            const double stepsPerMm =
-                std::max(config.stepsPerMmX, config.stepsPerMmY);
-            const double moveFeedrate =
-                std::min(feedrateG1, config.maxFeedrate);
-            const double velocityStepsSec = (moveFeedrate / 60.0) * stepsPerMm;
-
-            LOG_INFO("G%s: r=%.2f sweep=%.1f segments=%d feed=%.0f mm/min",
-                clockwise ? "2" : "3", r,
-                std::abs(sweep) * 180.0 / PI, N, moveFeedrate);
-
-            for (int i = 1; i <= N; i++) {
-                const double t = static_cast<double>(i) / N;
-                const double a = startAngle + sweep * t;
-                const double x = cx + r * std::cos(a);
-                const double y = cy + r * std::sin(a);
-
-                const int32_t targetStepsX = static_cast<int32_t>(
-                    std::lround(x * config.stepsPerMmX));
-                const int32_t targetStepsY = static_cast<int32_t>(
-                    std::lround(y * config.stepsPerMmY));
-
-                RawParsedSegment arcSeg;
-                arcSeg.startPoint = { currentStepsX, currentStepsY };
-                arcSeg.endPoint = { targetStepsX, targetStepsY };
-                arcSeg.requestedVelocity = velocityStepsSec;
-                arcSeg.isZMove = false;
-                rawSegments.push_back(arcSeg);
-
-                currentStepsX = targetStepsX;
-                currentStepsY = targetStepsY;
-            }
-
-            currentX = targetX;
-            currentY = targetY;
-        }
-    }
-
-    if (rawSegments.empty()) {
-        LOG_ERROR("No motion segments parsed");
-        return false;
-    }
-
-    // ============================================================
-    // ????? 2-5. ????, ???????????? ?? ????????, ????????
-    // ??????? ????????????? ???, ??? ?????? ?? ????? ?????? ??????:
-    // ????? Z, ????? ???????? ??? ? ? ????? ???????.
-    // ============================================================
-    motion::PlannerConfig pcfg;
-    pcfg.maxAccel = config.maxAccel;
-    pcfg.junctionDeviation = config.junctionDeviation;
-    pcfg.maxVelocity = config.maxVelocitySteps;
-    pcfg.junctionMinFactor = config.junctionMinFactor;
-    motion::MotionPlanner planner(pcfg);
-
-    BacklashAxis xAxis(config.backlashXMm, config.stepsPerMmX, config.backlashMinFlipMm);
-    BacklashAxis yAxis(config.backlashYMm, config.stepsPerMmY, config.backlashMinFlipMm);
-
-    std::vector<motion::MoveSegment> run, allMoves;
-    std::vector<motion::PlannedSegment> allPlanned;
-    double roundingErrorMs = 0.0;
-
-    auto emit = [&](int32_t dx, int32_t dy, double ms, bool settle) -> bool {
-        if (dx < INT16_MIN || dx > INT16_MAX || dy < INT16_MIN || dy > INT16_MAX ||
-            ms > SEGMENT_MAX_DURATION_MS) {
-            LOG_ERROR("Segment out of range: dx=%d dy=%d ms=%.0f", dx, dy, ms);
-            return false;
-        }
-        uint16_t duration = static_cast<uint16_t>(ms);
-        if (settle) duration |= SEGMENT_SETTLE_FLAG;
-        if (!addXYSegment(dx, dy, duration, output)) return false;
-        if (settle) output.estimatedDurationSec -= SEGMENT_SETTLE_FLAG / 1000.0;
-        return true;
-        };
-
-    auto flushRun = [&]() -> bool {
-        if (run.empty()) return true;
-        const auto planned = planner.plan(run); // ????? ? ????? ??????? ?? ????????? 0
-        for (size_t i = 0; i < run.size(); ++i) {
-            const double exact = planned[i].durationSec * 1000.0 + roundingErrorMs;
-            const double ms = std::max(std::round(exact), std::ceil(MIN_SEGMENT_DURATION_MS));
-            roundingErrorMs = exact - ms;
-            if (!emit(run[i].dx, run[i].dy, ms, i + 1 == run.size())) return false;
-        }
-        allMoves.insert(allMoves.end(), run.begin(), run.end());
-        allPlanned.insert(allPlanned.end(), planned.begin(), planned.end());
-        run.clear();
-        return true;
-        };
-
-    // ???????? ?????? ? ?????? ????: ???? ??? ???? ?????
-    auto emitTakeup = [&](int32_t dx, int32_t dy) -> bool {
-        if (dx == 0 && dy == 0) return true;
-        if (!flushRun()) return false;
-        const double steps = std::max(std::abs(dx), std::abs(dy));
-        const double ms = std::max(16.0,
-            std::round(steps * 1000.0 / config.backlashTakeupVelocity));
-        return emit(dx, dy, ms, true);
-        };
-
-    for (const auto& seg : rawSegments) {
-        if (seg.isZMove) {
-            if (!flushRun() || !addZCommand(seg.zAngle, output)) return false;
-            continue;
-        }
-
-        const int32_t dx = seg.endPoint.x - seg.startPoint.x;
-        const int32_t dy = seg.endPoint.y - seg.startPoint.y;
-        if (dx == 0 && dy == 0) continue; // ?????? ?????? ????
-
-        const int32_t takeX = xAxis.takeup(seg.startPoint.x, seg.endPoint.x);
-        const int32_t takeY = yAxis.takeup(seg.startPoint.y, seg.endPoint.y);
-        if (!emitTakeup(takeX, takeY)) return false;
-
-        motion::MoveSegment m;
-        m.dx = dx;
-        m.dy = dy;
-        m.length = std::hypot(static_cast<double>(dx), static_cast<double>(dy));
-        m.requestedVelocity = seg.requestedVelocity;
-        run.push_back(m);
-    }
-
-    // ????? ????????, ????? ????????? ??????? ?????????? ?? ???? ?? ?????????
-    if (!flushRun() || !emitTakeup(-xAxis.offset(), -yAxis.offset())) return false;
-
-    if (allMoves.empty()) {
-        LOG_ERROR("No XY segments after filtering");
-        return false;
-    }
-    logPlannerDiagnostics(allMoves, allPlanned);
-
-    finalizeCommands(output);
-    output.startThreshold = calculateStartThreshold(output.xySegmentCount);
-    return true;
+	LOG_INFO("Stream: records=%zu motion=%.1f s takeups hidden=%zu inserted=%zu",
+		output.stream.size() / 2, output.estimatedDurationSec,
+		output.takeupsHidden, output.takeupsInserted);
+	return true;
 }
 
 // ============================================================
-// ???????? ????????? ? ??????
+// 1. G-code -> движения пера в шагах
 // ============================================================
+bool GCodeCompiler::parse(const std::string& filename, std::vector<Move>& moves) const {
+	std::ifstream file(filename);
+	if (!file.is_open()) {
+		LOG_ERROR("Cannot open g-code: %s", filename.c_str());
+		return false;
+	}
 
-bool GCodeCompiler::addXYSegment(int32_t dx, int32_t dy,
-    uint16_t durationMs,
-    MotionProgram& program)
+	constexpr double PI = 3.14159265358979323846;
+	const double stepsPerMm = std::max(config.stepsPerMmX, config.stepsPerMmY);
+
+	bool absolute = true;
+	double curX = 0.0, curY = 0.0, curZ = 0.0;
+	double feedG0 = config.maxFeedrate, feedG1 = config.defaultFeedrate;
+	int32_t stepX = 0, stepY = 0;
+	bool hasXY = false;
+
+	auto lineTo = [&](double x, double y, double feed) {
+		const auto tx = static_cast<int32_t>(std::lround(x * config.stepsPerMmX));
+		const auto ty = static_cast<int32_t>(std::lround(y * config.stepsPerMmY));
+		if (tx == stepX && ty == stepY) return;
+		Move m;
+		m.x0 = stepX; m.y0 = stepY; m.x1 = tx; m.y1 = ty;
+		m.velocity = std::min(feed, config.maxFeedrate) / 60.0 * stepsPerMm;
+		moves.push_back(m);
+		stepX = tx; stepY = ty;
+		hasXY = true;
+		};
+
+	std::string line;
+	while (std::getline(file, line)) {
+		const size_t comment = line.find(';');
+		if (comment != std::string::npos) line.erase(comment);
+
+		std::istringstream stream(line);
+		std::string command;
+		if (!(stream >> command)) continue;
+		for (char& c : command) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+
+		if (command == "G90") { absolute = true; continue; }
+		if (command == "G91") { absolute = false; continue; }
+		if (command == "M2" || command == "M30") break;
+
+		const bool isLine = command == "G0" || command == "G1";
+		const bool isArc = command == "G2" || command == "G3";
+		if (!isLine && !isArc) continue;
+
+		double x = curX, y = curY, z = curZ;
+		double i = 0.0, j = 0.0, r = 0.0, f = -1.0;
+		bool hasX = false, hasY = false, hasIJ = false, hasR = false;
+
+		std::string token;
+		while (stream >> token) {
+			const char axis = static_cast<char>(std::toupper(static_cast<unsigned char>(token[0])));
+			const double value = std::stod(token.substr(1));
+			switch (axis) {
+			case 'X': x = absolute ? value : curX + value; hasX = true; break;
+			case 'Y': y = absolute ? value : curY + value; hasY = true; break;
+			case 'Z': z = absolute ? value : curZ + value; break;
+			case 'I': i = value; hasIJ = true; break;
+			case 'J': j = value; hasIJ = true; break;
+			case 'R': r = value; hasR = true; break;
+			case 'F': f = value; break;
+			}
+		}
+		if (f > 0.0) (command == "G0" ? feedG0 : feedG1) = f;
+
+		if (std::abs(z - curZ) > 1e-9) {
+			Move m;
+			m.isZ = true;
+			m.penUp = z > curZ;
+			moves.push_back(m);
+			curZ = z;
+		}
+
+		if (isLine) {
+			lineTo(x, y, command == "G0" ? feedG0 : feedG1);
+			curX = x; curY = y;
+			continue;
+		}
+
+		// --- дуги ---
+		const bool cw = command == "G2";
+		const bool fullCircle = !hasX && !hasY;
+		double cx, cy;
+		if (hasIJ) {
+			cx = curX + i;
+			cy = curY + j;
+		}
+		else if (hasR) {
+			const double chord = std::hypot(x - curX, y - curY);
+			if (chord < 1e-9 || chord > 2.0 * std::abs(r) + 1e-6) {
+				LOG_ERROR("G2/G3: bad R arc (chord=%.3f R=%.3f)", chord, r);
+				return false;
+			}
+			const double h = std::sqrt(std::max(0.0, r * r - chord * chord / 4.0));
+			const double sign = (cw == (r > 0)) ? -1.0 : 1.0;
+			cx = (curX + x) / 2.0 + sign * h * (y - curY) / chord;
+			cy = (curY + y) / 2.0 - sign * h * (x - curX) / chord;
+		}
+		else {
+			LOG_ERROR("G2/G3: neither I/J nor R given");
+			return false;
+		}
+
+		const double radius = (std::hypot(curX - cx, curY - cy) + std::hypot(x - cx, y - cy)) / 2.0;
+		if (radius < 1e-6) {
+			LOG_ERROR("G2/G3: zero radius");
+			return false;
+		}
+		const double a0 = std::atan2(curY - cy, curX - cx);
+		double sweep = std::atan2(y - cy, x - cx) - a0;
+		if (cw) { while (sweep >= 0.0) sweep -= 2.0 * PI; }
+		else { while (sweep <= 0.0) sweep += 2.0 * PI; }
+		if (fullCircle) sweep = cw ? -2.0 * PI : 2.0 * PI;
+
+		int n = static_cast<int>(std::ceil(std::abs(sweep) * radius / 0.4));
+		n = std::min(std::max(n, 4), 512);
+		for (int k = 1; k <= n; ++k) {
+			const double a = a0 + sweep * k / n;
+			lineTo(cx + radius * std::cos(a), cy + radius * std::sin(a), feedG1);
+		}
+		curX = x; curY = y;
+	}
+
+	if (!hasXY) {
+		LOG_ERROR("No XY motion in g-code");
+		return false;
+	}
+	return true;
+}
+
+// ============================================================
+// 2. Люфт. КОГДА и СКОЛЬКО компенсировать решает тот же BacklashAxis,
+// меняется только то, куда кладётся ход мотора.
+// ============================================================
+std::vector<GCodeCompiler::Move> GCodeCompiler::compensate(
+	const std::vector<Move>& in, MotionProgram& program) const
 {
-    if (!appendSegmentToPacket(static_cast<int16_t>(dx),
-        static_cast<int16_t>(dy),
-        durationMs, program)) {
-        return false;
-    }
-    program.xySegmentCount++;
-    program.estimatedDurationSec += static_cast<double>(durationMs) / 1000.0;
-    return true;
+	BacklashAxis axisX(config.backlashXMm, config.stepsPerMmX, config.backlashMinFlipMm);
+	BacklashAxis axisY(config.backlashYMm, config.stepsPerMmY, config.backlashMinFlipMm);
+	std::vector<Move> out;
+	int32_t penX = 0, penY = 0;
+
+	// Пытаемся спрятать выбор люфта в предыдущие отрезки, где эта ось пера стоит.
+	// Пока мотор идёт по зазору, перо по этой оси не двигается, а другая ось рисует.
+	auto hide = [&](bool isX, int32_t take) {
+		if (take == 0) return true;
+		std::vector<size_t> found;
+		double idle = 0.0, room = 0.0;
+		for (size_t k = out.size(); k-- > 0; ) {
+			const Move& m = out[k];
+			if (m.isZ) continue;
+			if (m.isTakeup) break;
+			idle += std::abs(isX ? m.x1 - m.x0 : m.y1 - m.y0);
+			const int32_t already = isX ? m.ox : m.oy;
+			if (idle > config.hideToleranceSteps || already != 0) break;
+			found.push_back(k);
+			room += std::hypot(double(m.x1 - m.x0), double(m.y1 - m.y0));
+		}
+		if (found.empty() || room < std::abs(take) * config.hideMinRoomRatio) return false;
+
+		std::reverse(found.begin(), found.end());
+		double passed = 0.0;
+		int32_t given = 0;
+		for (size_t k : found) {
+			Move& m = out[k];
+			passed += std::hypot(double(m.x1 - m.x0), double(m.y1 - m.y0));
+			const auto upto = static_cast<int32_t>(std::llround(take * passed / room));
+			(isX ? m.ox : m.oy) = upto - given;
+			given = upto;
+		}
+		out[found.back()].endsTakeup = true;
+		++program.takeupsHidden;
+		return true;
+		};
+
+	auto insert = [&](int32_t tx, int32_t ty) {
+		if (tx == 0 && ty == 0) return;
+		Move m;
+		m.x0 = m.x1 = penX;
+		m.y0 = m.y1 = penY;
+		m.ox = tx; m.oy = ty;
+		m.velocity = config.takeupVelocity;
+		m.isTakeup = m.endsTakeup = true;
+		out.push_back(m);
+		++program.takeupsInserted;
+		};
+
+	for (const Move& m : in) {
+		if (m.isZ) { out.push_back(m); continue; }
+		int32_t tx = axisX.takeup(m.x0, m.x1);
+		int32_t ty = axisY.takeup(m.y0, m.y1);
+		if (hide(true, tx)) tx = 0;
+		if (hide(false, ty)) ty = 0;
+		insert(tx, ty);
+		out.push_back(m);
+		penX = m.x1; penY = m.y1;
+	}
+	insert(-axisX.offset(), -axisY.offset());   // вернуть моторы в положение без компенсации
+	return out;
 }
 
-bool GCodeCompiler::appendSegmentToPacket(int16_t dx, int16_t dy,
-    uint16_t durationMs,
-    MotionProgram& program)
+// ============================================================
+// 3. Движения -> поток. Цепочка рвётся только там, где остановка неизбежна:
+// перо вверх/вниз и отдельный выбор люфта (если syncAtTakeup).
+// ============================================================
+void GCodeCompiler::buildStream(const std::vector<Move>& moves, MotionProgram& program) const {
+	std::vector<motion::MoveSegment> chunk;
+	int32_t motorX = 0, motorY = 0;
+
+	auto flush = [&]() { sampleChunk(chunk, motorX, motorY, program); };
+	auto event = [&](uint8_t code) {
+		program.stream.push_back(EVENT_MARK);
+		program.stream.push_back(code);
+		};
+
+	for (const Move& m : moves) {
+		if (m.isZ) {
+			flush();
+			event(m.penUp ? EV_PEN_UP : EV_PEN_DOWN);
+			continue;
+		}
+
+		motion::MoveSegment s;
+		s.dx = m.x1 - m.x0 + m.ox;
+		s.dy = m.y1 - m.y0 + m.oy;
+		s.length = std::hypot(double(s.dx), double(s.dy));
+		if (s.length < 0.5) continue;
+		s.requestedVelocity = m.velocity;
+		if (m.isTakeup) s.accel = config.takeupAccel;
+		if (m.endsTakeup) s.maxExitVelocity = config.takeupExitSpeed;
+
+		const bool sync = m.isTakeup && config.syncAtTakeup;
+		if (sync) { flush(); event(EV_SYNC); }
+		chunk.push_back(s);
+		if (sync) { flush(); event(EV_SYNC); }
+	}
+	flush();
+	event(EV_END);
+}
+
+// ============================================================
+// 4. Планирование цепочки и нарезка профиля по 10 мс (по непрерывному времени,
+// поэтому длительности отрезков не округляются и на стыках нет ступенек).
+// ============================================================
+void GCodeCompiler::sampleChunk(std::vector<motion::MoveSegment>& chunk,
+	int32_t& motorX, int32_t& motorY, MotionProgram& program) const
 {
-    if (program.packets.empty() ||
-        program.packets.back().segmentsCount >= MAX_SEGMENTS_PER_PACKET)
-    {
-        PreparedMotionPacket packet;
-        packet.data[0] = MOTION_TRANSPORT_PREFIX;
-        packet.data[1] = CMD_MOTION_BLOCK;
-        packet.data[2] = 0;
-        packet.size = MOTION_PACKET_HEADER_SIZE;
-        packet.segmentsCount = 0;
-        program.packets.push_back(packet);
-    }
+	if (chunk.empty()) return;
 
-    PreparedMotionPacket& packet = program.packets.back();
-    if (packet.segmentsCount >= MAX_SEGMENTS_PER_PACKET) return false;
+	motion::PlannerConfig pc;
+	pc.maxAccel = config.maxAccel;
+	pc.junctionDeviation = config.junctionDeviation;
+	pc.maxVelocity = config.maxVelocitySteps;
+	pc.junctionMinFactor = config.junctionMinFactor;
+	const auto plan = motion::MotionPlanner(pc).plan(chunk);
 
-    const size_t offset = MOTION_PACKET_HEADER_SIZE
-        + static_cast<size_t>(packet.segmentsCount) * MOTION_SEGMENT_SIZE;
-    if (offset + MOTION_SEGMENT_SIZE > MAX_BLE_PACKET_SIZE) return false;
+	double total = 0.0;
+	for (const auto& p : plan) total += p.durationSec;
+	const auto n = std::max<size_t>(1, static_cast<size_t>(std::ceil(total / SAMPLE_SEC)));
 
-    std::memcpy(packet.data.data() + offset, &dx, sizeof(dx));
-    std::memcpy(packet.data.data() + offset + 2, &dy, sizeof(dy));
-    std::memcpy(packet.data.data() + offset + 4, &durationMs, sizeof(durationMs));
+	std::vector<double> px(n + 1), py(n + 1);
+	size_t seg = 0;
+	double segStart = 0.0, baseX = motorX, baseY = motorY;
+	for (size_t k = 0; k <= n; ++k) {
+		const double t = total * k / n;
+		while (seg + 1 < plan.size() && t > segStart + plan[seg].durationSec) {
+			segStart += plan[seg].durationSec;
+			baseX += chunk[seg].dx;
+			baseY += chunk[seg].dy;
+			++seg;
+		}
+		const auto& p = plan[seg];
+		const double len = chunk[seg].length;
+		const double local = std::min(std::max(t - segStart, 0.0), p.durationSec);
+		double s;
+		if (local <= p.tAcc) {
+			s = p.vEntry * local + 0.5 * p.accel * local * local;
+		}
+		else if (local <= p.tAcc + p.tCruise) {
+			s = p.vEntry * p.tAcc + 0.5 * p.accel * p.tAcc * p.tAcc
+				+ p.vPeak * (local - p.tAcc);
+		}
+		else {                              // торможение считаем от конца отрезка
+			const double rest = p.durationSec - local;
+			s = len - (p.vExit * rest + 0.5 * p.accel * rest * rest);
+		}
+		const double frac = std::min(std::max(s / len, 0.0), 1.0);
+		px[k] = baseX + chunk[seg].dx * frac;
+		py[k] = baseY + chunk[seg].dy * frac;
+	}
 
-    packet.segmentsCount++;
-    packet.data[2] = packet.segmentsCount;
-    packet.size = static_cast<uint8_t>(
-        MOTION_PACKET_HEADER_SIZE
-        + packet.segmentsCount * MOTION_SEGMENT_SIZE);
+	int32_t endX = motorX, endY = motorY;
+	for (const auto& s : chunk) { endX += s.dx; endY += s.dy; }
+	px[n] = endX;
+	py[n] = endY;
 
-    return true;
-}
+	int32_t sentX = motorX, sentY = motorY;
+	auto emit = [&](double x, double y) {
+		const int32_t dx = std::min(127, std::max(-127, static_cast<int32_t>(std::lround(x)) - sentX));
+		const int32_t dy = std::min(127, std::max(-127, static_cast<int32_t>(std::lround(y)) - sentY));
+		program.stream.push_back(static_cast<uint8_t>(static_cast<int8_t>(dx)));
+		program.stream.push_back(static_cast<uint8_t>(static_cast<int8_t>(dy)));
+		sentX += dx;
+		sentY += dy;
+		program.estimatedDurationSec += SAMPLE_SEC;
+		};
 
-// ============================================================
-// Z-??????? ? ???????????
-// ============================================================
+	// Упреждение: команда = позиция + tau * скорость. На концах скорость 0.
+	const double k2 = config.leadTauSec / (2.0 * SAMPLE_SEC);
+	for (size_t k = 1; k < n; ++k) {
+		emit(px[k] + k2 * (px[k + 1] - px[k - 1]),
+			py[k] + k2 * (py[k + 1] - py[k - 1]));
+	}
+	do { emit(endX, endY); } while (sentX != endX || sentY != endY);
 
-bool GCodeCompiler::addZCommand(int16_t angle, MotionProgram& program) {
-    // ? ??????? ?????? ?????? ?????? ??????: ???????? ??? ????? ???????
-    // ????????? ????? ???? Z, ??????? ?????? ???????????? ????? ??
-    while (compiledCommandPacketCount < program.packets.size() &&
-        program.packets[compiledCommandPacketCount].segmentsCount >= MAX_SEGMENTS_PER_PACKET) {
-        MotionCommand cmd;
-        cmd.type = MotionCommandType::XY_PACKET;
-        cmd.packetIndex = static_cast<uint16_t>(compiledCommandPacketCount);
-        program.commands.push_back(cmd);
-        compiledCommandPacketCount++;
-    }
-
-    MotionCommand zCmd;
-    zCmd.type = MotionCommandType::Z_COMMAND;
-    zCmd.zAngle = angle;
-    zCmd.afterXY = static_cast<uint32_t>(program.xySegmentCount);
-    program.commands.push_back(zCmd);
-    return true;
-}
-
-void GCodeCompiler::finalizeCommands(MotionProgram& program) {
-    while (compiledCommandPacketCount < program.packets.size()) {
-        MotionCommand cmd;
-        cmd.type = MotionCommandType::XY_PACKET;
-        cmd.packetIndex = static_cast<uint16_t>(compiledCommandPacketCount);
-        program.commands.push_back(cmd);
-        compiledCommandPacketCount++;
-    }
-}
-
-size_t GCodeCompiler::calculateStartThreshold(size_t segmentCount) const {
-    if (segmentCount == 0) return 0;
-    const size_t margin = config.startThresholdSafetyMargin;
-    size_t threshold = (segmentCount > margin)
-        ? segmentCount - margin
-        : segmentCount;
-    return std::min(threshold,
-        static_cast<size_t>(config.maxStartThreshold));
-}
-
-// ============================================================
-// ???????????
-// ============================================================
-
-void GCodeCompiler::logPlannerDiagnostics(
-    const std::vector<motion::MoveSegment>& moves,
-    const std::vector<motion::PlannedSegment>& planned) const
-{
-    if (planned.empty()) return;
-
-    double totalSec = 0.0;
-    double minMs = 1e18, maxMs = 0.0, sumMs = 0.0;
-    size_t below5 = 0, below10 = 0, below20 = 0, below50 = 0, above50 = 0;
-    size_t fullSpeed = 0, junctionLimited = 0, feedrateLimited = 0;
-
-    for (size_t i = 0; i < planned.size(); ++i) {
-        const auto& p = planned[i];
-        const double ms = p.durationSec * 1000.0;
-        totalSec += p.durationSec;
-        minMs = std::min(minMs, ms);
-        maxMs = std::max(maxMs, ms);
-        sumMs += ms;
-
-        if (ms < 5.0)  ++below5;
-        else if (ms < 10.0) ++below10;
-        else if (ms < 20.0) ++below20;
-        else if (ms < 50.0) ++below50;
-        else                ++above50;
-
-        const double vReq = moves[i].requestedVelocity;
-        if (p.vPeak >= vReq * 0.99) {
-            ++fullSpeed;
-        }
-        else if (p.vPeak < vReq - 1.0) {
-            // ??????????? ?? ?????????/??????????/?????
-            ++junctionLimited;
-        }
-        else {
-            ++feedrateLimited;
-        }
-    }
-
-    LOG_INFO(
-        "Planner: segments=%zu total=%.3f sec min=%.2fms max=%.2fms avg=%.2fms",
-        planned.size(), totalSec, minMs, maxMs, sumMs / planned.size());
-
-    LOG_INFO(
-        "Duration hist: <5=%zu 5-10=%zu 10-20=%zu 20-50=%zu >50=%zu",
-        below5, below10, below20, below50, above50);
-
-    LOG_INFO(
-        "Profile mix: fullSpeed=%zu junctionLimited=%zu feedrateLimited=%zu",
-        fullSpeed, junctionLimited, feedrateLimited);
-
-    // 10 ????? ??????? ?????????
-    std::vector<size_t> idx(planned.size());
-    for (size_t i = 0; i < planned.size(); ++i) idx[i] = i;
-    std::sort(idx.begin(), idx.end(), [&](size_t a, size_t b) {
-        return planned[a].durationSec > planned[b].durationSec;
-        });
-
-    const size_t slowCount = std::min<size_t>(10, idx.size());
-    LOG_INFO("--- %zu slowest segments ---", slowCount);
-    for (size_t k = 0; k < slowCount; ++k) {
-        const size_t i = idx[k];
-        LOG_INFO(
-            "SEG %zu: len=%.1f vIn=%.1f vOut=%.1f vPeak=%.1f dur=%.2fms req=%.1f",
-            i, moves[i].length,
-            planned[i].vEntry, planned[i].vExit, planned[i].vPeak,
-            planned[i].durationSec * 1000.0,
-            moves[i].requestedVelocity);
-    }
-
-    // ????????: ???? ?? ????????? ???????? ??????
-    const double motorMaxAccel = 6000.0;    // ?? main.py: Motor.control.limits
-    const double motorMaxVel = 2000.0;
-
-    if (config.maxAccel > motorMaxAccel) {
-        LOG_ERROR("!!! CONFIG ERROR: maxAccel=%.0f > motor limit=%.0f",
-            config.maxAccel, motorMaxAccel);
-    }
-    if (config.maxVelocitySteps > motorMaxVel) {
-        LOG_ERROR("!!! CONFIG ERROR: maxVelocity=%.0f > motor limit=%.0f",
-            config.maxVelocitySteps, motorMaxVel);
-    }
+	motorX = endX;
+	motorY = endY;
+	chunk.clear();
 }
