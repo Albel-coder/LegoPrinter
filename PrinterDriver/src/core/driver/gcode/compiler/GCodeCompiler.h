@@ -62,7 +62,7 @@ struct PrinterConfig {
 	double takeupExitSpeed = 200.0;     // скорость в момент касания зуба
 	double hideToleranceSteps = 2.0;    // насколько ось может "стоять неточно", пока в ней прячется люфт
 	double hideMinRoomRatio = 0.05;     // мин. длина пути пера (в долях люфта), в которой можно спрятать выбор
-	bool   syncAtTakeup = true;         // ждать моторы вокруг отдельного выбора люфта
+	bool   syncAtTakeup = false; // was true         // ждать моторы вокруг отдельного выбора люфта
 
 	double leadTauSec = 0.09;           // упреждение отставания мотора, 0 = выключено
 
