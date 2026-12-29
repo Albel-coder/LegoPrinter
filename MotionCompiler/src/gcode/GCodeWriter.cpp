@@ -74,7 +74,8 @@ namespace {
             if (dwellMs > 0) {
                 out_.push_back("G4 P" + std::to_string(dwellMs));
             }
-            if (config_.zDownExtraMs > 0 && std::abs(angle - config_.zDownAngle) < 1e-9) {
+            if (config_.zDownExtraMs > 0
+                && std::abs(angle - config_.zDownAngle) < 1e-9) {
                 out_.push_back("G4 P" + std::to_string(config_.zDownExtraMs));
             }
             if (!config_.zSyncAfterCmd.empty()) {
@@ -91,7 +92,8 @@ namespace {
 
 GCodeWriter::GCodeWriter(GCodeConfig config) : config(std::move(config)) {}
 
-bool GCodeWriter::write(const ImageProfile& strokes, const std::string& filename) const {
+bool GCodeWriter::write(const ImageProfile& strokes,
+    const std::string& filename) const {
     std::vector<std::string> out;
 
     out.push_back("; PNG -> " + fmtOne(config.widthMm) + "x" + fmtOne(config.heightMm)
@@ -105,10 +107,18 @@ bool GCodeWriter::write(const ImageProfile& strokes, const std::string& filename
     Point pos{ 0.0, 0.0 };
 
     for (size_t k = 0; k < strokes.contours.size(); ++k) {
-        const auto& P = strokes.contours[k].points;
-        const size_t nPts = P.empty() ? 0 : P.size() - 1;
+        const auto& contour = strokes.contours[k];
+        const auto& P = contour.points;
+
+        // ƒл€ замкнутого в P уже лежит замыкающа€ точка (== P.front()).
+        // ”читываем это только в комментарии.
+        const size_t nPts = P.empty()
+            ? 0
+            : (contour.closed ? P.size() - 1 : P.size());
+
         out.push_back("; contour " + std::to_string(k) + " ("
-            + std::to_string(nPts) + " points)");
+            + std::to_string(nPts) + " points"
+            + (contour.closed ? ", closed" : ", open") + ")");
 
         if (P.empty()) continue;
 
@@ -129,15 +139,19 @@ bool GCodeWriter::write(const ImageProfile& strokes, const std::string& filename
             pen.down();
         }
 
-        for (size_t i = 1; i + 1 < P.size(); ++i) {
-            out.push_back("G1 X" + fmtCoord(P[i].x) + " Y" + fmtCoord(P[i].y)
-                + " F" + fmtNum(config.feedDraw));
+        // –исуем все точки начина€ с индекса 1.
+        // ƒл€ замкнутого контура последн€€ точка == первой Ч это и есть
+        // визуальное замыкание. ƒл€ открытого Ч просто последн€€ точка.
+        for (size_t i = 1; i < P.size(); ++i) {
+            std::string line = "G1 X" + fmtCoord(P[i].x) + " Y" + fmtCoord(P[i].y)
+                + " F" + fmtNum(config.feedDraw);
+            if (contour.closed && i + 1 == P.size()) {
+                line += " ; close contour";
+            }
+            out.push_back(std::move(line));
         }
 
-        out.push_back("G1 X" + fmtCoord(sx) + " Y" + fmtCoord(sy)
-            + " F" + fmtNum(config.feedDraw) + " ; close contour");
-
-        pos = { sx, sy };
+        pos = P.back();
     }
 
     pen.up();
@@ -154,7 +168,8 @@ bool GCodeWriter::write(const ImageProfile& strokes, const std::string& filename
     return file.good();
 }
 
-GCodeWriter::ZVerification GCodeWriter::verifyZ(const std::vector<std::string>& lines,
+GCodeWriter::ZVerification GCodeWriter::verifyZ(
+    const std::vector<std::string>& lines,
     double zUpAngle,
     double zDownAngle) {
     ZVerification result;
@@ -184,12 +199,8 @@ GCodeWriter::ZVerification GCodeWriter::verifyZ(const std::vector<std::string>& 
             if (!std::isalpha(static_cast<unsigned char>(tok[0]))) continue;
             const char axis = tok[0];
             double value = 0.0;
-            try {
-                value = std::stod(tok.substr(1));
-            }
-            catch (...) {
-                continue;
-            }
+            try { value = std::stod(tok.substr(1)); }
+            catch (...) { continue; }
             if (axis == 'X') hasX = true;
             else if (axis == 'Y') hasY = true;
             else if (axis == 'Z') { hasZ = true; zVal = value; }
