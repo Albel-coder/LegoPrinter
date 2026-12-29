@@ -1,4 +1,5 @@
 #include "MotionCompiler.h"
+#include "../config/ConfigIO.h"
 
 #include <opencv2/imgcodecs.hpp>
 #include <opencv2/imgproc.hpp>
@@ -12,7 +13,11 @@
 namespace {
 
     void generatePreview(const ImageProfile& strokes,
-        const std::string& path) {
+        const std::string& path,
+        double ppm,
+        int margin,
+        int lineWidth,
+        int pointRadius) {
         if (strokes.contours.empty()) return;
 
         // --- Границы по фактическим точкам ---
@@ -30,9 +35,6 @@ namespace {
             }
         }
         if (!(minX <= maxX) || !(minY <= maxY)) return;
-
-        const double ppm = 4.0;          // пикселей на мм
-        const int margin = 20;           // px
 
         const int canvasW = static_cast<int>(std::ceil((maxX - minX) * ppm))
             + 2 * margin;
@@ -58,10 +60,10 @@ namespace {
             if (px.size() >= 2) {
                 cv::polylines(canvas,
                     std::vector<std::vector<cv::Point>>{px},
-                    c.closed, cv::Scalar(0, 0, 0), 2, cv::LINE_AA);
+                    c.closed, cv::Scalar(0, 0, 0), lineWidth, cv::LINE_AA);
             }
             for (const auto& p : px) {
-                cv::circle(canvas, p, 2, cv::Scalar(0, 0, 255), -1);
+                cv::circle(canvas, p, pointRadius, cv::Scalar(0, 0, 255), -1);
             }
         }
 
@@ -109,7 +111,9 @@ bool MotionCompiler::compileImageProfiles(const std::string& inputImage,
 
     // Превью строим по ИТОГОВЫМ штрихам — то, что реально печатается.
     if (config.generatePreview && !config.previewPath.empty()) {
-        generatePreview(strokes, config.previewPath);
+        generatePreview(strokes, config.previewPath,
+            config.previewPpm, config.previewMarginPx,
+            config.previewLineWidth, config.previewPointRadius);
     }
 
     return true;
@@ -118,4 +122,12 @@ bool MotionCompiler::compileImageProfiles(const std::string& inputImage,
 bool MotionCompiler::compileCode(const std::string&,
     const std::string&) const {
     return false;
+}
+
+bool MotionCompiler::loadConfig(const std::string& path) {
+    return ConfigIO::load(path, config);
+}
+
+bool MotionCompiler::saveConfig(const std::string& path) const {
+    return ConfigIO::save(path, config);
 }
