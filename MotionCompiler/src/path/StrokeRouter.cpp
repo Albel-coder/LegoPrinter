@@ -9,15 +9,17 @@
 #include <utility>
 #include <vector>
 
-// Идея: каждая связная часть буквы рисуется одним маршрутом (эйлеров путь).
-//  1) узлы с нечётной степенью попарно соединяются повторным проходом
-//     (или подъёмом пера, если повтор слишком длинный);
-//  2) на каждом узле входящие линии объединяются так, чтобы перо шло
-//     как можно прямее — через пересечение, а не сворачивая на нём;
-//  3) получившиеся отдельные кольца вшиваются в один маршрут.
+// Идея: одна «кривая» — это непрерывный путь пера, который проходит
+// перекрёстки «насквозь» (по касательной). Каждая пара пересекающихся
+// кривых рисуется двумя отдельными штрихами: сначала одна, потом (после
+// подъёма пера) другая.  Вторая кривая физически ложится поверх первой
+// в месте их пересечения — это гарантирует отсутствие видимых «зазоров»
+// из-за неточности механики.
 //
-// «Dart» — конец ребра в узле: 2*i (начало ребра i) и 2*i+1 (его конец).
-// Проход ребра задаётся dart-ом, из которого перо выходит; приходит оно в d^1.
+// Ключевое отличие от классического «эйлерова пути с минимумом подъёмов
+// пера»: мы НЕ склеиваем кривые через перекрёсток «углом» и НЕ делаем
+// повторных проходов через перекрёсток ради сокращения числа подъёмов
+// пера.  Каждая кривая рисуется ровно один раз целиком.
 namespace {
 
     const double PI = 3.14159265358979323846;
@@ -52,22 +54,18 @@ namespace {
         return { (q.x - p.front().x) / l, (q.y - p.front().y) / l };
     }
 
-    struct Link {
-        int edge;      // ребро графа или -1 (перелёт с поднятым пером)
-        int u, v;
-    };
-
     class Router {
     public:
         Router(const SkeletonGraph& graph, const RouterConfig& config,
             const std::vector<int>& nodes, const std::vector<int>& edges)
             : g_(graph), cfg_(config), nodes_(nodes), edges_(edges) {
 
-            minX_ = INF; double maxX = -INF, minY = INF, maxY = -INF;
+            double maxX = -INF, minY = INF, maxY = -INF;
+            minX_ = INF;
             for (int e : edges_) {
                 for (const auto& p : g_.edges[e].points) {
                     minX_ = std::min(minX_, p.x); maxX = std::max(maxX, p.x);
-                    minY = std::min(minY, p.y); maxY = std::max(maxY, p.y);
+                    minY = std::min(minY, p.y);   maxY = std::max(maxY, p.y);
                 }
             }
             top_ = cfg_.flipY ? maxY : minY;
@@ -75,23 +73,17 @@ namespace {
         }
 
         std::vector<PenStroke> run() {
-            for (int e : edges_) links_.push_back({ e, g_.edges[e].a, g_.edges[e].b });
-            degree_.assign(g_.nodes.size(), 0);
-            for (int e : edges_) { ++degree_[g_.edges[e].a]; ++degree_[g_.edges[e].b]; }
-
-            std::vector<int> odd;
-            for (int n : nodes_) if (degree_[n] % 2) odd.push_back(n);
-
-            int start = -1, end = -1;
-            if (!odd.empty()) balance(odd, start, end);
-
             prepareDarts();
             pairDarts();
-            mergeTrails();
-            return emit();
+            auto trails = traceTrails();
+            orientTrails(trails);
+            sortTrails(trails);
+            return emitTrails(trails);
         }
 
     private:
+        // --- Ориентация и порядок ---
+
         // Чем меньше, тем «левее и выше», т.е. удобнее для начала штриха.
         double readingCost(const Point& p) const {
             const double down = cfg_.flipY ? top_ - p.y : p.y - top_;
@@ -105,151 +97,45 @@ namespace {
                 + (degree_[node] == 1 ? 0.0 : 0.5 * size_);
         }
 
-        // Добавляет повторные проходы / перелёты, оставляя два нечётных узла.
-        void balance(const std::vector<int>& odd, int& start, int& end) {
-            const int n = static_cast<int>(odd.size());
-            // Абсолютный предел длины повтора (мм). Всё, что длиннее —
-            // подъём пера. Это ключевой параметр качества печати.
-            const double liftCost = std::max(0.0, cfg_.maxRetraceMm);
-
-            // Кратчайшие пути по линиям буквы (Дейкстра).
-            std::vector<std::vector<double>> d(n, std::vector<double>(n, INF));
-            std::vector<std::vector<int>> via(n);
-            for (int i = 0; i < n; ++i) {
-                std::vector<double> best(g_.nodes.size(), INF);
-                via[i].assign(g_.nodes.size(), -1);
-                std::vector<char> done(g_.nodes.size(), 0);
-                best[odd[i]] = 0.0;
-                for (;;) {
-                    int u = -1;
-                    for (int v : nodes_) {
-                        if (!done[v] && best[v] < INF && (u < 0 || best[v] < best[u])) u = v;
-                    }
-                    if (u < 0) break;
-                    done[u] = 1;
-                    for (int e : edges_) {
-                        const auto& edge = g_.edges[e];
-                        if (edge.a != u && edge.b != u) continue;
-                        const int w = edge.a == u ? edge.b : edge.a;
-                        const double nd = best[u] + pathLength(edge.points);
-                        if (nd < best[w]) { best[w] = nd; via[i][w] = e; }
-                    }
-                }
-                for (int j = 0; j < n; ++j) d[i][j] = best[odd[j]];
-            }
-
-            auto pairCost = [&](int i, int j) { return std::min(d[i][j], liftCost); };
-
-            std::vector<std::pair<int, int>> pairs;
-            int s = -1, t = -1;
-
-            if (n <= 16) {
-                // Точное паросочетание минимальной стоимости (ДП по маскам).
-                std::unordered_map<uint32_t, std::pair<double, int>> memo;
-                auto solve = [&](auto&& self, uint32_t mask) -> double {
-                    if (!mask) return 0.0;
-                    auto it = memo.find(mask);
-                    if (it != memo.end()) return it->second.first;
-                    int i = 0;
-                    while (!(mask & (1u << i))) ++i;
-                    double best = INF;
-                    int partner = -1;
-                    for (int j = i + 1; j < n; ++j) {
-                        if (!(mask & (1u << j))) continue;
-                        const double c = pairCost(i, j)
-                            + self(self, mask & ~(1u << i) & ~(1u << j));
-                        if (c < best) { best = c; partner = j; }
-                    }
-                    memo[mask] = { best, partner };
-                    return best;
-                    };
-
-                const uint32_t full = (1u << n) - 1;
-                double best = INF;
-                for (int i = 0; i < n; ++i) {
-                    for (int j = i + 1; j < n; ++j) {
-                        const double c = solve(solve, full & ~(1u << i) & ~(1u << j))
-                            + std::min(startPenalty(odd[i]), startPenalty(odd[j]));
-                        if (c < best) { best = c; s = i; t = j; }
-                    }
-                }
-                uint32_t mask = full & ~(1u << s) & ~(1u << t);
-                while (mask) {
-                    int i = 0;
-                    while (!(mask & (1u << i))) ++i;
-                    solve(solve, mask);
-                    const int j = memo[mask].second;
-                    pairs.push_back({ i, j });
-                    mask &= ~(1u << i) & ~(1u << j);
-                }
-            }
-            else {
-                // Очень сложный скелет: жадно.
-                std::vector<std::pair<int, int>> all;
-                for (int i = 0; i < n; ++i)
-                    for (int j = i + 1; j < n; ++j) all.push_back({ i, j });
-                std::sort(all.begin(), all.end(), [&](const auto& a, const auto& b) {
-                    return d[a.first][a.second] < d[b.first][b.second];
-                    });
-                std::vector<char> used(n, 0);
-                for (const auto& p : all) {
-                    if (used[p.first] || used[p.second]) continue;
-                    used[p.first] = used[p.second] = 1;
-                    pairs.push_back(p);
-                }
-                s = pairs.back().first;
-                t = pairs.back().second;
-                pairs.pop_back();
-            }
-
-            for (const auto& p : pairs) {
-                const int i = p.first, j = p.second;
-                if (d[i][j] > liftCost) {
-                    links_.push_back({ -1, odd[i], odd[j] });
-                    continue;
-                }
-                for (int node = odd[j]; node != odd[i];) {
-                    const int e = via[i][node];
-                    links_.push_back({ e, g_.edges[e].a, g_.edges[e].b });
-                    node = g_.edges[e].a == node ? g_.edges[e].b : g_.edges[e].a;
-                }
-            }
-
-            start = odd[s];
-            end = odd[t];
-            if (startPenalty(end) < startPenalty(start)) {
-                std::swap(start, end);
-            }
-        }
+        // --- Построение дуг ---
 
         void prepareDarts() {
-            const size_t count = links_.size() * 2;
-            partner_.assign(count, -1);
-            heading_.assign(count, { 0.0, 0.0 });
-            at_.assign(g_.nodes.size(), {});
-            const double probe = 3.0 * g_.strokeRadius;
-
-            for (size_t i = 0; i < links_.size(); ++i) {
-                const Link& l = links_[i];
-                at_[l.u].push_back(static_cast<int>(2 * i));
-                at_[l.v].push_back(static_cast<int>(2 * i + 1));
-                if (l.edge < 0) continue;
-                const auto& p = g_.edges[l.edge].points;
-                heading_[2 * i] = headingOf(p, probe);
-                heading_[2 * i + 1] = headingOf({ p.rbegin(), p.rend() }, probe);
+            degree_.assign(g_.nodes.size(), 0);
+            for (int e : edges_) {
+                ++degree_[g_.edges[e].a];
+                ++degree_[g_.edges[e].b];
             }
+
+            at_.assign(g_.nodes.size(), {});
+            heading_.assign(edges_.size() * 2, { 0.0, 0.0 });
+
+            const double probe = 3.0 * g_.strokeRadius;
+            for (size_t i = 0; i < edges_.size(); ++i) {
+                const SkeletonEdge& edge = g_.edges[edges_[i]];
+                at_[edge.a].push_back(static_cast<int>(2 * i));
+                at_[edge.b].push_back(static_cast<int>(2 * i + 1));
+                heading_[2 * i] = headingOf(edge.points, probe);
+                heading_[2 * i + 1] = headingOf(
+                    { edge.points.rbegin(), edge.points.rend() }, probe);
+            }
+            partner_.assign(edges_.size() * 2, -1);
         }
 
         // Угол поворота пера при переходе a -> b: 0 = прямо, PI = разворот.
         double turn(int a, int b) const {
-            if (links_[a / 2].edge < 0 || links_[b / 2].edge < 0) return PI / 2;
-            const double dot = -(heading_[a].x * heading_[b].x + heading_[a].y * heading_[b].y);
+            const double dot = -(heading_[a].x * heading_[b].x
+                + heading_[a].y * heading_[b].y);
             return std::acos(std::clamp(dot, -1.0, 1.0));
         }
 
-        double matchDarts(std::vector<int> darts, std::vector<std::pair<int, int>>& out) const {
+        // Оптимальное спаривание дуг в узле (минимум суммарного поворота).
+        // При нечётном числе одна дуга остаётся без пары — это конец
+        // «кривой-отростка», которая будет нарисована отдельным штрихом.
+        double matchDarts(std::vector<int> darts,
+            std::vector<std::pair<int, int>>& out) const {
             out.clear();
             if (darts.size() < 2) return 0.0;
+
             const int a = darts.front();
             darts.erase(darts.begin());
 
@@ -261,14 +147,13 @@ namespace {
                 const double c = turn(a, darts[i]) + matchDarts(rest, sub);
                 if (c < best) { best = c; out = sub; out.push_back({ a, darts[i] }); }
             }
-            if (darts.size() % 2 == 0) {   // a может остаться без пары
+            if (darts.size() % 2 == 0) {
                 const double c = matchDarts(darts, sub);
                 if (c < best) { best = c; out = sub; }
             }
             return best;
         }
 
-        // После balance() нечётными остаются только начало и конец маршрута.
         void pairDarts() {
             for (int n : nodes_) {
                 std::vector<int> darts = at_[n];
@@ -277,11 +162,14 @@ namespace {
                     matchDarts(darts, pairs);
                 }
                 else {
+                    // Очень сложный узел — жадно, по минимальному углу.
                     while (darts.size() > 1) {
                         size_t bi = 0, bj = 1;
                         for (size_t i = 0; i < darts.size(); ++i)
                             for (size_t j = i + 1; j < darts.size(); ++j)
-                                if (turn(darts[i], darts[j]) < turn(darts[bi], darts[bj])) { bi = i; bj = j; }
+                                if (turn(darts[i], darts[j]) < turn(darts[bi], darts[bj])) {
+                                    bi = i; bj = j;
+                                }
                         pairs.push_back({ darts[bi], darts[bj] });
                         darts.erase(darts.begin() + static_cast<std::ptrdiff_t>(bj));
                         darts.erase(darts.begin() + static_cast<std::ptrdiff_t>(bi));
@@ -294,10 +182,12 @@ namespace {
             }
         }
 
-        // Разбиение на маршруты по текущим парам (сначала открытые).
+        // Разбиение на маршруты по текущим парам. Открытые маршруты
+        // начинаются с непарных дуг, затем добираем оставшиеся циклы.
         std::vector<std::vector<int>> traceTrails() const {
             std::vector<std::vector<int>> trails;
-            std::vector<char> used(links_.size(), 0);
+            std::vector<char> used(edges_.size(), 0);
+
             auto follow = [&](int d) {
                 std::vector<int> seq;
                 while (d >= 0 && !used[d / 2]) {
@@ -307,119 +197,95 @@ namespace {
                 }
                 if (!seq.empty()) trails.push_back(std::move(seq));
                 };
-            for (size_t d = 0; d < partner_.size(); ++d) if (partner_[d] < 0) follow(static_cast<int>(d));
-            for (size_t d = 0; d < partner_.size(); ++d) follow(static_cast<int>(d));
+
+            for (size_t d = 0; d < partner_.size(); ++d)
+                if (partner_[d] < 0) follow(static_cast<int>(d));
+            for (size_t d = 0; d < partner_.size(); ++d)
+                follow(static_cast<int>(d));
             return trails;
         }
 
-        // Вшиваем кольца в общий маршрут, выбирая самую «плавную» пересадку.
-        void mergeTrails() {
-            for (;;) {
-                const auto trails = traceTrails();
-                if (trails.size() <= 1) return;
-
-                std::vector<int> owner(links_.size(), -1);
-                for (size_t t = 0; t < trails.size(); ++t)
-                    for (int d : trails[t]) owner[d / 2] = static_cast<int>(t);
-
-                double best = INF;
-                std::vector<std::pair<int, int>> apply;   // (dart, новая пара)
-
-                for (int n : nodes_) {
-                    for (int a : at_[n]) {
-                        const int b = partner_[a];
-                        if (b < 0) continue;
-                        for (int c : at_[n]) {
-                            if (owner[a / 2] == owner[c / 2]) continue;
-                            const int d = partner_[c];
-                            if (d >= 0) {
-                                const double delta = turn(a, c) + turn(b, d)
-                                    - turn(a, b) - turn(c, d);
-                                if (delta < best) {
-                                    best = delta;
-                                    apply = { {a, c}, {c, a}, {b, d}, {d, b} };
-                                }
-                            }
-                            else {
-                                const double delta = turn(a, c) - turn(a, b);
-                                if (delta < best) {
-                                    best = delta;
-                                    apply = { {a, c}, {c, a}, {b, -1} };
-                                }
-                            }
-                        }
-                    }
+        // Ориентация открытых маршрутов: начинаем с более «естественного»
+        // конца.  Закрытые циклы ориентируются в emitTrails (там же
+        // выбирается точка старта).
+        void orientTrails(std::vector<std::vector<int>>& trails) const {
+            for (auto& seq : trails) {
+                if (partner_[seq.front()] >= 0) continue;   // цикл
+                const int from = dartStartPos(seq.front());
+                const int to = dartEndPos(seq.back());
+                if (startPenalty(to) < startPenalty(from)) {
+                    std::reverse(seq.begin(), seq.end());
+                    for (int& d : seq) d ^= 1;
                 }
-                if (apply.empty()) return;
-                for (const auto& p : apply) partner_[p.first] = p.second;
             }
         }
 
+        // Ключ сортировки: «читаемость» точки, откуда начинается рисование.
+        // Для цикла — минимум по всем его узлам (там выберет orientRing).
+        double trailStartCost(const std::vector<int>& seq) const {
+            if (partner_[seq.front()] < 0) {
+                return readingCost(g_.nodes[dartStartPos(seq.front())].pos);
+            }
+            double best = INF;
+            for (int d : seq) {
+                best = std::min(best, readingCost(g_.nodes[dartStartPos(d)].pos));
+            }
+            return best;
+        }
+
+        void sortTrails(std::vector<std::vector<int>>& trails) const {
+            std::stable_sort(trails.begin(), trails.end(),
+                [&](const auto& a, const auto& b) {
+                    return trailStartCost(a) < trailStartCost(b);
+                });
+        }
+
+        int dartStartPos(int d) const {
+            const SkeletonEdge& edge = g_.edges[edges_[d / 2]];
+            return (d & 1) ? edge.b : edge.a;
+        }
+        int dartEndPos(int d) const {
+            const SkeletonEdge& edge = g_.edges[edges_[d / 2]];
+            return (d & 1) ? edge.a : edge.b;
+        }
+
         std::vector<Point> pointsOf(int dart) const {
-            auto p = g_.edges[links_[dart / 2].edge].points;
+            auto p = g_.edges[edges_[dart / 2]].points;
             if (dart & 1) std::reverse(p.begin(), p.end());
             return p;
         }
 
-        // Где «реально» начинается/заканчивается рисование для данного dart.
-        // Для обычного ребра — его начало/конец. Для лифта (перелёта) —
-        // соответственно точка прибытия / точка отбытия (до перелёта).
-        int dartStartPos(int d) const {
-            const Link& l = links_[d / 2];
-            if (l.edge < 0) return (d & 1) ? l.u : l.v;  // лифт: куда прибыли
-            return (d & 1) ? l.v : l.u;                  // ребро: откуда вышли
-        }
-        int dartEndPos(int d) const {
-            const Link& l = links_[d / 2];
-            if (l.edge < 0) return (d & 1) ? l.v : l.u;  // лифт: откуда улетели
-            return (d & 1) ? l.u : l.v;                  // ребро: куда пришли
-        }
-
-        std::vector<PenStroke> emit() const {
+        std::vector<PenStroke> emitTrails(std::vector<std::vector<int>>& trails) const {
             std::vector<PenStroke> result;
-            for (auto seq : traceTrails()) {
+            result.reserve(trails.size());
+
+            for (auto& seq : trails) {
                 const bool cycle = partner_[seq.front()] >= 0;
 
-                if (cycle) {
-                    // Если есть перелёт — разрываем кольцо на нём.
-                    auto lift = std::find_if(seq.begin(), seq.end(),
-                        [&](int d) { return links_[d / 2].edge < 0; });
-                    if (lift != seq.end()) std::rotate(seq.begin(), lift, seq.end());
-                }
-                else {
-                    const int from = dartStartPos(seq.front());
-                    const int to = dartEndPos(seq.back());
-                    if (startPenalty(to) < startPenalty(from)) {
-                        std::reverse(seq.begin(), seq.end());
-                        for (int& d : seq) d ^= 1;
-                    }
-                }
-
                 PenStroke stroke;
-                auto flush = [&]() {
-                    if (stroke.points.size() >= 2) {
-                        stroke.closed = dist(stroke.points.front(), stroke.points.back()) < 1e-6;
-                        result.push_back(std::move(stroke));
-                    }
-                    stroke = {};
-                    };
                 for (int d : seq) {
-                    if (links_[d / 2].edge < 0) { flush(); continue; }
                     const auto p = pointsOf(d);
                     stroke.points.insert(stroke.points.end(),
                         p.begin() + (stroke.points.empty() ? 0 : 1), p.end());
                 }
-                flush();
+                if (stroke.points.size() < 2) continue;
 
-                // Замкнутый контур («o») начинаем сверху и ведём против часовой.
-                if (cycle && result.size() == 1 && result[0].closed) orientRing(result[0]);
+                stroke.closed = dist(stroke.points.front(), stroke.points.back()) < 1e-6;
+
+                if (cycle && stroke.closed) {
+                    orientRing(stroke);
+                }
+                result.push_back(std::move(stroke));
             }
             return result;
         }
 
+        // Замкнутый контур («o») начинаем сверху и ведём против часовой.
         void orientRing(PenStroke& s) const {
             auto& p = s.points;
+            if (p.size() < 2) return;
             p.pop_back();
+
             double area = 0.0;
             for (size_t i = 0; i < p.size(); ++i) {
                 const Point& a = p[i];
@@ -444,7 +310,6 @@ namespace {
         const std::vector<int>& edges_;
 
         double minX_ = 0.0, top_ = 0.0, size_ = 0.0;
-        std::vector<Link> links_;
         std::vector<int> degree_;
         std::vector<int> partner_;
         std::vector<Point> heading_;
@@ -495,7 +360,8 @@ std::vector<PenStroke> routeStrokes(const SkeletonGraph& graph, const RouterConf
     std::vector<PenStroke> result;
     for (const auto& c : components) {
         if (c.length < graph.strokeRadius) {
-            result.push_back(makeDot(graph.nodes[c.nodes.front()].pos, 0.5 * graph.strokeRadius));
+            result.push_back(makeDot(graph.nodes[c.nodes.front()].pos,
+                0.5 * graph.strokeRadius));
             continue;
         }
         auto strokes = Router(graph, config, c.nodes, c.edges).run();
