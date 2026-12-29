@@ -1,4 +1,5 @@
 #include "PrinterDriver.h"
+#include "config/ConfigIO.h"
 
 #include <algorithm>
 #include <chrono>
@@ -11,13 +12,8 @@
 namespace {
     static std::vector<uint8_t> readBinaryFile(const std::string& path) {
         std::ifstream file(path, std::ios::binary);
-        if (!file.is_open()) {
-            return {};
-        }
-
-        return {
-            std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()
-        };
+        if (!file.is_open()) return {};
+        return { std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>() };
     }
 
     static bool isLikelyMpy(const std::vector<uint8_t>& data) {
@@ -25,14 +21,15 @@ namespace {
     }
 } // namespace
 
-PrinterDriver::PrinterDriver(std::unique_ptr<ITransport> transportPointer) 
-    : transport(std::move(transportPointer)) {
+PrinterDriver::PrinterDriver(std::unique_ptr<ITransport> transportPointer, AppConfig appConfig)
+    : transport(std::move(transportPointer))
+    , config(std::move(appConfig)) {
 
-    bootloaderProtocol = std::make_unique<BootloaderProtocol>(*transport);
-    runtime = std::make_unique<Controller>(*transport);
-    printerProtocol = std::make_unique<PrinterProtocol>(*transport);
-    
-    gLog.setLogCategories(LOG_CATEGORY_ALL);
+    bootloaderProtocol = std::make_unique<BootloaderProtocol>(*transport, config.bootloader);
+    runtime = std::make_unique<Controller>(*transport, config.controller);
+    printerProtocol = std::make_unique<PrinterProtocol>(*transport, config.printerProtocol);
+
+    gLog.setLogCategories(config.logging.categories);
 
     LOG_INFO("PrinterImplementation created");
 }
@@ -41,46 +38,35 @@ PrinterDriver::~PrinterDriver() {
     LOG_INFO("PrinterImplementation destroyed");
 }
 
-bool PrinterDriver::isLegoHub(const DeviceInfo& device) {
+bool PrinterDriver::isLegoHub(const DeviceInfo& device) const {
     if (device.manufacturerData.find(0x0397) != device.manufacturerData.end()) {
         return true;
     }
-
-    const std::string name = device.name;
-    return name.find("LEGO") != std::string::npos ||
-        name.find("Hub") != std::string::npos ||
-        name.find("Technic") != std::string::npos ||
-        name.find("CONTROL") != std::string::npos ||
-        name.find("Boost") != std::string::npos ||
-        name.find("SPIKE") != std::string::npos ||
-        name.find("Move") != std::string::npos;
+    const std::string& name = device.name;
+    for (const auto& hint : config.driver.legoNameHints) {
+        if (name.find(hint) != std::string::npos) return true;
+    }
+    return false;
 }
 
 std::vector<DeviceInfo> PrinterDriver::filterAndSortHubs(const std::vector<DeviceInfo>& input, bool legoOnly) const {
     std::vector<DeviceInfo> out;
     out.reserve(input.size());
-
     for (const auto& device : input) {
-        if (!legoOnly || isLegoHub(device)) {
-            out.push_back(device);
-        }
+        if (!legoOnly || isLegoHub(device)) out.push_back(device);
     }
-
-    std::sort(out.begin(), out.end(), [](const DeviceInfo& firstDevice, const DeviceInfo secondDevice) {
-        return firstDevice.rssi > secondDevice.rssi; // strongest first
-    });
-
+    std::sort(out.begin(), out.end(), [](const DeviceInfo& a, const DeviceInfo& b) {
+        return a.rssi > b.rssi;
+        });
     return out;
 }
 
 void PrinterDriver::rememberHub(const DeviceInfo& device) {
-    if (device.address.empty()) {
-        return;
-    }
+    if (device.address.empty()) return;
 
-    auto it = std::find_if(recentHubs.begin(), recentHubs.end(), [&](const DeviceInfo& otherDevice) {
-        return otherDevice.address == device.address;
-    });
+    auto it = std::find_if(recentHubs.begin(), recentHubs.end(), [&](const DeviceInfo& other) {
+        return other.address == device.address;
+        });
 
     if (it != recentHubs.end()) {
         *it = device;
@@ -92,19 +78,14 @@ void PrinterDriver::rememberHub(const DeviceInfo& device) {
         recentHubs.insert(recentHubs.begin(), device);
     }
 
-    if (recentHubs.size() > 10) {
-        recentHubs.resize(10);
+    if (recentHubs.size() > config.driver.recentHubsLimit) {
+        recentHubs.resize(config.driver.recentHubsLimit);
     }
 }
 
 std::string PrinterDriver::resolveAddress(const std::string& address) const {
-    if (!address.empty()) {
-        return address;
-    }
-    if (!lastKnownAddress.empty()) {
-        return lastKnownAddress;
-    }
-
+    if (!address.empty()) return address;
+    if (!lastKnownAddress.empty()) return lastKnownAddress;
     return {};
 }
 
@@ -124,11 +105,9 @@ std::vector<DeviceInfo> PrinterDriver::scan(int timeoutSeconds, bool legoOnly) {
     scanResults = filterAndSortHubs(rawData, legoOnly);
 
     LOG_BLUETOOTH("Scan finished, %zu candidate(s)", scanResults.size());
-    
     for (const auto& device : scanResults) {
         LOG_BLUETOOTH("  %s [%s] rssi = %d", device.name.c_str(), device.address.c_str(), device.rssi);
     }
-    
     return scanResults;
 }
 
@@ -137,7 +116,7 @@ bool PrinterDriver::connectAuto(int timeoutMs, bool legoOnly) {
 
     if (transport->isConnected()) {
         LOG_BLUETOOTH("connectAuto: already connected to %s", transport->getConnectedAddress().c_str());
-        bool disconnectResult = transport->disconnect();
+        transport->disconnect();
         return true;
     }
 
@@ -150,68 +129,39 @@ bool PrinterDriver::connectAuto(int timeoutMs, bool legoOnly) {
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMs);
     std::vector<std::string> tried;
 
-    auto raw = transport->getScanResults();
-    LOG_BLUETOOTH("connectAuto: raw scan results = %zu", raw.size());
-
-    for (const auto& device : raw) {
-        LOG_BLUETOOTH("  device: name = '%s', address = %s, rssi = '%s', lego = %s",
-            device.name.c_str(),
-            device.address.c_str(),
-            device.rssi, isLegoHub(device) ? "true" : "false");
-    }
-
     while (std::chrono::steady_clock::now() < deadline) {
         auto current = filterAndSortHubs(transport->getScanResults(), legoOnly);
-            
         if (current.empty() && legoOnly) {
             LOG_BLUETOOTH("connectAuto: no LEGO hubs found, trying all devices");
-
             current = filterAndSortHubs(transport->getScanResults(), false);
         }
 
-        // Prefer last known hub if it is present
         if (!lastKnownAddress.empty()) {
-            auto it = std::find_if(current.begin(), current.end(), [&](const DeviceInfo& device) {
-                return device.address == lastKnownAddress;
-            });
-
+            auto it = std::find_if(current.begin(), current.end(), [&](const DeviceInfo& d) {
+                return d.address == lastKnownAddress;
+                });
             if (it != current.end()) {
-                LOG_BLUETOOTH("connectAuto: trying last known hub: %s", it->address.c_str());
                 transport->stopScan();
-                if (connect(it->address)) {
-                    return true;
-                }
+                if (connect(it->address)) return true;
                 tried.push_back(it->address);
             }
         }
 
         for (const auto& device : current) {
-            if (std::find(tried.begin(), tried.end(), device.address) != tried.end()) {
-                continue;
-            }
-
-            LOG_BLUETOOTH("connectAuto: trying %s [%s] rssi=%d", 
-                device.name.c_str(), device.address.c_str(), device.rssi);
-
+            if (std::find(tried.begin(), tried.end(), device.address) != tried.end()) continue;
             transport->stopScan();
-            if (connect(device.address)) {
-                return true;
-            }
+            if (connect(device.address)) return true;
             tried.push_back(device.address);
-
-            // Restart scan after a failed attempt
             if (!transport->startScan(scanSeconds)) {
                 LOG_ERROR("Failed to restart scan during connectAuto");
                 return false;
             }
             break;
         }
-
         std::this_thread::sleep_for(std::chrono::milliseconds(50));
     }
 
     transport->stopScan();
-    LOG_BLUETOOTH("connectAuto finished: tried = %zu", tried.size());
     LOG_ERROR("No hub found");
     return false;
 }
@@ -518,8 +468,25 @@ const char* PrinterDriver::getLogEntry(int index) {
 }
 
 bool PrinterDriver::printerExecuteCode(const char* codePath) {
-
     LOG_INFO("printerExecuteCode: start executing code");
+    return runtime->executeCode(codePath, config.printer);
+}
 
-    return runtime->executeCode(codePath);
+bool PrinterDriver::loadConfig(const std::string& path) {
+    AppConfig loaded;
+    if (!ConfigIO::load(path, loaded)) return false;
+    setConfig(loaded);
+    return true;
+}
+
+bool PrinterDriver::saveConfig(const std::string& path) const {
+    return ConfigIO::save(path, config);
+}
+
+void PrinterDriver::setConfig(const AppConfig& c) {
+    config = c;
+    gLog.setLogCategories(config.logging.categories);
+    if (runtime)            runtime->setConfig(config.controller);
+    if (bootloaderProtocol) bootloaderProtocol->setConfig(config.bootloader);
+    if (printerProtocol)    printerProtocol->setConfig(config.printerProtocol);
 }
