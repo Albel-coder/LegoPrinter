@@ -322,7 +322,7 @@ std::vector<std::vector<Point>> ContourOrganizer::generateFillLines(
         for (size_t i = 0; i + 1 < xs.size(); i += 2) {
             const double x0 = xs[i];
             const double x1 = xs[i + 1];
-            if (x1 - x0 < 1e-3) continue;
+            if (x1 - x0 < config.fillMinLineMm) continue;
             lines.push_back({ { x0, y }, { x1, y } });
         }
     }
