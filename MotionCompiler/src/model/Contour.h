@@ -3,6 +3,12 @@
 #include "Point.h"
 #include <vector>
 
+struct Color {
+    unsigned char r = 0;
+    unsigned char g = 0;
+    unsigned char b = 0;
+};
+
 struct Contour {
     // Итоговые точки для рисования (мм, после RDP).
     // Для замкнутых контуров замыкающая точка НЕ дублируется здесь —
@@ -10,7 +16,6 @@ struct Contour {
     std::vector<Point> points;
 
     // Сырые точки сразу после extractContours (до RDP), мм.
-    // Нужны для чтения-порядка (bounds) и для расчета area.
     std::vector<Point> sourcePoints;
 
     // Площадь полигона по sourcePoints, мм^2.
@@ -20,4 +25,8 @@ struct Contour {
     int parent = -1;
 
     bool closed = true;
+
+    // Средний цвет «рисунка» внутри контура (RGB).
+    // Заполняется ImageProcessor::extractContours.
+    Color color;
 };
