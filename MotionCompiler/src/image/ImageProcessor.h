@@ -35,6 +35,19 @@ public:
         double minAreaPx2 = 0.1;
         double minAreaMm2 = 0.1;
         bool printHoles = true;
+
+        // --- Multi-режим: пороги «цветности» и «тёмности» ---
+        // spread = max(R,G,B) - min(R,G,B)
+        // spread > multiSpreadThreshold  -> пиксель «цветной»
+        // max(R,G,B) < multiDarkThreshold -> пиксель «тёмный»
+        int multiSpreadThreshold = 30;
+        int multiDarkThreshold = 200;
+
+        // --- Семплинг цвета контура ---
+        // Толщина полосы вдоль контура, по которой усредняется цвет.
+        int colorSampleThickness = 3;
+        // Пиксели с «чернильностью» (field) ниже порога игнорируются.
+        double colorWeightThreshold = 0.3;
     };
 
     explicit ImageProcessor(Config config = {});
