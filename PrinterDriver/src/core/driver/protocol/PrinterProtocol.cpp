@@ -40,8 +40,11 @@ namespace {
 
 } // namespace
 
-PrinterProtocol::PrinterProtocol(ITransport& transportPointer)
-	: transport(transportPointer) { }
+PrinterProtocol::PrinterProtocol(ITransport& transportPointer, PrinterProtocolConfig ppConfig)
+	: transport(transportPointer)
+	, config(ppConfig)
+{
+}
 
 bool PrinterProtocol::discover() {
 	if (!transport.isConnected()) {
