@@ -108,7 +108,9 @@ namespace {
         // ƒобавл€ет повторные проходы / перелЄты, оставл€€ два нечЄтных узла.
         void balance(const std::vector<int>& odd, int& start, int& end) {
             const int n = static_cast<int>(odd.size());
-            const double liftCost = std::max(0.0, cfg_.maxRetrace) * size_;
+            // јбсолютный предел длины повтора (мм). ¬сЄ, что длиннее Ч
+            // подъЄм пера. Ёто ключевой параметр качества печати.
+            const double liftCost = std::max(0.0, cfg_.maxRetraceMm);
 
             //  ратчайшие пути по лини€м буквы (ƒейкстра).
             std::vector<std::vector<double>> d(n, std::vector<double>(n, INF));
@@ -359,6 +361,20 @@ namespace {
             return p;
         }
 
+        // √де Ђреальної начинаетс€/заканчиваетс€ рисование дл€ данного dart.
+        // ƒл€ обычного ребра Ч его начало/конец. ƒл€ лифта (перелЄта) Ч
+        // соответственно точка прибыти€ / точка отбыти€ (до перелЄта).
+        int dartStartPos(int d) const {
+            const Link& l = links_[d / 2];
+            if (l.edge < 0) return (d & 1) ? l.u : l.v;  // лифт: куда прибыли
+            return (d & 1) ? l.v : l.u;                  // ребро: откуда вышли
+        }
+        int dartEndPos(int d) const {
+            const Link& l = links_[d / 2];
+            if (l.edge < 0) return (d & 1) ? l.v : l.u;  // лифт: откуда улетели
+            return (d & 1) ? l.u : l.v;                  // ребро: куда пришли
+        }
+
         std::vector<PenStroke> emit() const {
             std::vector<PenStroke> result;
             for (auto seq : traceTrails()) {
@@ -371,10 +387,8 @@ namespace {
                     if (lift != seq.end()) std::rotate(seq.begin(), lift, seq.end());
                 }
                 else {
-                    const Link& a = links_[seq.front() / 2];
-                    const Link& b = links_[seq.back() / 2];
-                    const int from = (seq.front() & 1) ? a.v : a.u;
-                    const int to = (seq.back() & 1) ? b.u : b.v;
+                    const int from = dartStartPos(seq.front());
+                    const int to = dartEndPos(seq.back());
                     if (startPenalty(to) < startPenalty(from)) {
                         std::reverse(seq.begin(), seq.end());
                         for (int& d : seq) d ^= 1;
