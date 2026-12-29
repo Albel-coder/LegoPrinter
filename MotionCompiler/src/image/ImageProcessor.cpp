@@ -21,12 +21,15 @@ namespace {
     }
 
     // —редний цвет Ђрисункаї в области контура.
-    // ћаска Ч тонка€ полоса вдоль контура (thickness = 3 пиксел€),
+    // ћаска Ч тонка€ полоса вдоль контура (thickness = sampleThickness px),
     // веса Ч значени€ field (насколько пиксель Ђчернильныйї).
+    // ѕиксели с весом < weightThreshold игнорируютс€.
     // ≈сли граничный семплинг ничего не дал Ч пробуем заполнить внутренность.
     Color computeContourColor(const std::vector<cv::Point>& contourOrig,
         const cv::Mat& colorImage,
-        const cv::Mat& field) {
+        const cv::Mat& field,
+        int sampleThickness,
+        double weightThreshold) {
         Color result;
         if (colorImage.empty() || field.empty()) return result;
         if (colorImage.size() != field.size()) return result;
@@ -43,7 +46,7 @@ namespace {
                 for (int x = 0; x < m.cols; ++x) {
                     if (mRow[x] == 0) continue;
                     const float w = fRow[x];
-                    if (w < 0.3f) continue;
+                    if (w < weightThreshold) continue;
                     const cv::Vec3b& c = cRow[x];
                     // colorImage в OpenCV Ч BGR
                     sumB += c[0] * w;
@@ -61,11 +64,11 @@ namespace {
             return res;
             };
 
-        // 1) √раничный семплинг (полоса толщиной 3 px).
+        // 1) √раничный семплинг (полоса толщиной sampleThickness px).
         cv::Mat mask = cv::Mat::zeros(field.size(), CV_8U);
         cv::drawContours(mask,
             std::vector<std::vector<cv::Point>>{contourOrig},
-            0, cv::Scalar(255), 3);
+            0, cv::Scalar(255), sampleThickness);
 
         result = sampleMask(mask);
 
@@ -147,8 +150,8 @@ cv::Mat ImageProcessor::buildField(const cv::Mat& image) const {
         cv::subtract(mx, mn, spread);
 
         cv::Mat isSpread, isDark;
-        cv::compare(spread, 30, isSpread, cv::CMP_GT);
-        cv::compare(mx, 200, isDark, cv::CMP_LT);
+        cv::compare(spread, config.multiSpreadThreshold, isSpread, cv::CMP_GT);
+        cv::compare(mx, config.multiDarkThreshold, isDark, cv::CMP_LT);
 
         cv::Mat drawing;
         cv::bitwise_or(isSpread, isDark, drawing);
@@ -271,7 +274,8 @@ ImageProfile ImageProcessor::extractContours(const cv::Mat& field,
         contour.area = polygonArea(contour.sourcePoints);
 
         if (haveColor) {
-            contour.color = computeContourColor(contourOrig, colorImage, field);
+            contour.color = computeContourColor(contourOrig, colorImage, field,
+                config.colorSampleThickness, config.colorWeightThreshold);
         }
 
         raw.push_back({ i, std::move(contour) });
