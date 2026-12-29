@@ -91,6 +91,9 @@ add_library(MotionCompiler SHARED
 	src/model/Point.h
 	src/model/Contour.h
 	src/model/ImageProfile.h
+	
+	src/config/ConfigIO.h
+	src/config/ConfigIO.cpp
 )
 
 target_compile_definitions(MotionCompiler PRIVATE MOTIONCOMPILER_EXPORTS)
