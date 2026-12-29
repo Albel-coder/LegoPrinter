@@ -220,4 +220,22 @@ extern "C" {
 		auto* driver = static_cast<PrinterDriver*>(printer);
 		return driver->printerExecuteCode(codePath);
 	}
+
+	PRINTER_DRIVER_API bool PrinterLoadConfig(DriverHandle printer, const char* path) {
+		if (!printer || !path) {
+			return false;
+		}
+
+		auto* driver = static_cast<PrinterDriver*>(printer);
+		return driver->loadConfig(path);
+	}
+
+	PRINTER_DRIVER_API bool PrinterSaveConfig(DriverHandle printer, const char* path) {
+		if (!printer || !path) {
+			return false;
+		}
+
+		auto* driver = static_cast<PrinterDriver*>(printer);
+		return driver->saveConfig(path);
+	}
 }
