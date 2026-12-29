@@ -80,6 +80,10 @@ add_library(MotionCompiler SHARED
 	src/path/ContourOrganizer.cpp
 	src/path/PathSimplifier.h
 	src/path/PathSimplifier.cpp
+	src/path/Skeletonizer.h
+	src/path/Skeletonizer.cpp
+	src/path/StrokeRouter.h
+	src/path/StrokeRouter.cpp
 	
 	src/gcode/GCodeWriter.h
 	src/gcode/GCodeWriter.cpp
