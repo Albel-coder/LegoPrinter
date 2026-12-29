@@ -1,5 +1,5 @@
 # Плоттер: хаб только воспроизводит готовую траекторию.
-# Скорости, разгоны, углы, люфт, упреждение считает хост.
+# Скорости, разгоны, углы, люфт, упреждение и паузы под ход пера считает хост.
 from pybricks.hubs import TechnicHub
 from pybricks.pupdevices import Motor
 from pybricks.parameters import Port, Stop, Color
@@ -13,12 +13,13 @@ import gc
 kbd_intr(-1)
 gc.collect()
 
-VERSION = 1
+VERSION = 2
 CAP = 4096              # записей по 2 байта = 40 с движения
-HALF_MS = 5             # запись длится 10 мс, цель обновляется каждые 5 мс
-SETTLE_TIMEOUT_MS = 400
+REC_MS = 10             # длительность одной записи
+TICK_MS = 4             # как часто обновляем цель внутри записи
+MAX_LAG_MS = 30         # отстали сильнее - растягиваем время, путь не режем
+SETTLE_TIMEOUT_MS = 250
 Z_SPEED = 400
-Z_TIMEOUT_MS = 1500
 
 CMD_START, CMD_DATA = 0x10, 0x11
 EVENT = 0x80            # первый байт записи-события (dx = -128)
@@ -149,16 +150,9 @@ async def settle(x, y):
         await wait(4)
 
 
-async def pen(angle):
+def pen(angle):
+    # Не ждём: время на ход Z уже заложено хостом в поток
     motor_z.run_target(Z_SPEED, angle, then=Stop.HOLD, wait=False)
-    start = clock.time()
-    await wait(10)
-    while not motor_z.done():
-        if clock.time() - start > Z_TIMEOUT_MS:
-            motor_z.stop()
-            say("Z_TIMEOUT %d" % angle)
-            return
-        await wait(5)
 
 
 async def executor():
@@ -176,17 +170,18 @@ async def executor():
             await motor_x.run_target(600, 0)
             await motor_y.run_target(600, 0)
             x = y = 0
+        gc.collect()
 
         need = start_threshold
         ready = False
-        t = 0
+        t0 = 0                              # время начала текущей записи
 
         while my_job == job:
             avail = received - consumed
             if not ready:
                 if avail >= need or (end_seen and avail):
                     ready = True
-                    t = clock.time()
+                    t0 = clock.time()
                 else:
                     await wait(5)
                 continue
@@ -199,20 +194,26 @@ async def executor():
             i = (consumed % CAP) * 2
             a = buf[i]
             b = buf[i + 1]
-            consumed += 1
 
             if a == EVENT:
-                await settle(x, y)
+                consumed += 1
                 if b == PEN_UP:
-                    await pen(z_up)
+                    pen(z_up)
                 elif b == PEN_DOWN:
-                    await pen(z_down)
+                    # Страховка: обычно моторы уже на месте и ожидания нет
+                    if abs(x - motor_x.angle()) > sync_tol or abs(y - motor_y.angle()) > sync_tol:
+                        await settle(x, y)
+                        t0 = clock.time()
+                    pen(z_down)
+                elif b == SYNC:
+                    await settle(x, y)
+                    t0 = clock.time()
                 elif b == END:
+                    await settle(x, y)
                     say("A %d" % consumed)
                     say("DONE")
                     running = False
                     break
-                t = clock.time()
                 continue
 
             if a > 127:
@@ -220,21 +221,20 @@ async def executor():
             if b > 127:
                 b -= 256
 
-            motor_x.track_target(x + (a >> 1))
-            motor_y.track_target(y + (b >> 1))
-            t += HALF_MS
-            d = t - clock.time()
-            await wait(d if d > 0 else 1)
+            # Цель берётся по часам: задержки от приёма BLE не копятся в рывки
+            elapsed = clock.time() - t0
+            if elapsed >= REC_MS:
+                x += a
+                y += b
+                consumed += 1
+                t0 += REC_MS
+                if elapsed > REC_MS + MAX_LAG_MS:
+                    t0 = clock.time()
+                continue
 
-            x += a
-            y += b
-            motor_x.track_target(x)
-            motor_y.track_target(y)
-            t += HALF_MS
-            d = t - clock.time()
-            if d < -30:                     # сильно опоздали: растягиваем время, путь не режем
-                t = clock.time()
-            await wait(d if d > 0 else 1)
+            motor_x.track_target(x + a * elapsed // REC_MS)
+            motor_y.track_target(y + b * elapsed // REC_MS)
+            await wait(TICK_MS)
 
 
 async def main():
