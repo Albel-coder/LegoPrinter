@@ -31,7 +31,7 @@ namespace LPStudio
 
         private void generate_Click(object sender, EventArgs e)
         {
-            motionCompilerController.GenerateGCode("RustIsTheBest.png", "test.gcode");
+            motionCompilerController.GenerateGCode("arch.png", "test.gcode");
         }
     }
 }
