@@ -46,6 +46,10 @@ extern "C" {
         const char* inputFilename,
         const char* outputFilename);
 
+    MOTION_COMPILER_API bool LoadConfig(MotionCompilerHandle handle, const char* path);
+
+    MOTION_COMPILER_API bool SaveConfig(MotionCompilerHandle handle, const char* path);
+
 #ifdef __cplusplus
 } // extern "C"
 #endif
