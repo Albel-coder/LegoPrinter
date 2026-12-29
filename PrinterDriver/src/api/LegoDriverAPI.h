@@ -79,6 +79,9 @@ extern "C" {
 
     PRINTER_DRIVER_API bool PrinterExecuteCode(DriverHandle printer, const char* codePath);
 
+    PRINTER_DRIVER_API bool PrinterLoadConfig(DriverHandle printer, const char* path);
+    PRINTER_DRIVER_API bool PrinterSaveConfig(DriverHandle printer, const char* path);
+
 #ifdef __cplusplus
 }
 #endif
