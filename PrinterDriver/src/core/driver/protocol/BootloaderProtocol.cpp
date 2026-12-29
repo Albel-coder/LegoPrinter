@@ -301,8 +301,11 @@ namespace {
 
 } // namespace
 
-BootloaderProtocol::BootloaderProtocol(ITransport& transportPointer) 
-: transport(transportPointer) {}
+BootloaderProtocol::BootloaderProtocol(ITransport& transportPointer, BootloaderConfig blConfig)
+    : transport(transportPointer)
+    , config(blConfig)
+{
+}
 
 bool BootloaderProtocol::flashFirmware(const std::vector<uint8_t>& firmware) {
     if (!transport.isConnected() || !discover()) {
@@ -330,31 +333,25 @@ bool BootloaderProtocol::flashFirmware(const std::vector<uint8_t>& firmware) {
 
         logHex("RX", lastRawData);
         conditionVariable.notify_all();
-    };
+        };
 
     if (!transport.subscribe(bootloaderChar, callback)) {
         LOG_ERROR("Failed to subscribe to bootloader characteristic");
         return false;
     }
 
-    auto cleanup = [&]() {
-        transport.unsubscribe(bootloaderChar);
-    };
+    auto cleanup = [&]() { transport.unsubscribe(bootloaderChar); };
 
     auto waitForNotification = [&](std::chrono::milliseconds timeout, std::vector<uint8_t>& out) -> bool {
         std::unique_lock<std::mutex> lock(firmwareMutex);
-        if (!conditionVariable.wait_for(lock, timeout, [&] { 
-            return gotNotification || gotError; })) 
-        {
+        if (!conditionVariable.wait_for(lock, timeout, [&] { return gotNotification || gotError; })) {
             return false;
         }
-        if (gotError) {
-            return false;
-        }
+        if (gotError) return false;
         out = lastRawData;
         gotNotification = false;
         return true;
-    };
+        };
 
     auto readResponse = [&](std::chrono::milliseconds timeout) -> std::optional<std::vector<uint8_t>> {
         std::vector<uint8_t> raw;
@@ -363,68 +360,57 @@ bool BootloaderProtocol::flashFirmware(const std::vector<uint8_t>& firmware) {
             if (gotError) {
                 LOG_ERROR("Bootloader error notification: code = 0x%02X", errorCode);
             }
-
             return std::nullopt;
         }
-
         return raw;
-    };
+        };
 
     auto sendRequest = [&](uint8_t command,
         const std::vector<uint8_t>& payload,
         bool withResponse,
         std::chrono::milliseconds timeout,
-        bool expectCommandReply = true) -> std::optional<std::vector<uint8_t>> 
-    {        
+        bool expectCommandReply = true) -> std::optional<std::vector<uint8_t>>
         {
-            std::lock_guard<std::mutex> lock(firmwareMutex);
-            lastRawData.clear();
-            gotNotification = false;
-            gotError = false;
-            errorCode = 0xFF;
-        }
+            {
+                std::lock_guard<std::mutex> lock(firmwareMutex);
+                lastRawData.clear();
+                gotNotification = false;
+                gotError = false;
+                errorCode = 0xFF;
+            }
 
-        const auto packet = makePacket(command, payload);
-        logHex("TX", packet);
+            const auto packet = makePacket(command, payload);
+            logHex("TX", packet);
 
-        if (!transport.write(bootloaderChar, packet.data(), packet.size(), withResponse)) {
-            LOG_ERROR("Write failed for command 0x%02X", command);
-            return std::nullopt;
-        }
+            if (!transport.write(bootloaderChar, packet.data(), packet.size(), withResponse)) {
+                LOG_ERROR("Write failed for command 0x%02X", command);
+                return std::nullopt;
+            }
 
-        if (!expectCommandReply) {
-            return std::vector<uint8_t>{};
-        }
+            if (!expectCommandReply) return std::vector<uint8_t>{};
 
-        auto raw = readResponse(timeout);
-        if (!raw) {
-            LOG_ERROR("Timeout waiting for response to command 0x%02X", command);
-            return std::nullopt;
-        }
-
-        if ((*raw).empty()) {
-            LOG_ERROR("Empty response");
-            return std::nullopt;
-        }
-
-        if ((*raw)[0] == 0x05) {
-            LOG_ERROR("Bootloader error: code = 0x%02X", (*raw)[1]);
-            return std::nullopt;
-        }
-
-        if ((*raw)[0] != command) {
-            LOG_ERROR("Unexpected response command 0x%02X (expected 0x%02X)");
-            return std::nullopt;
-        }
-
-        return raw;
-    };
+            auto raw = readResponse(timeout);
+            if (!raw) {
+                LOG_ERROR("Timeout waiting for response to command 0x%02X", command);
+                return std::nullopt;
+            }
+            if ((*raw).empty()) {
+                LOG_ERROR("Empty response");
+                return std::nullopt;
+            }
+            if ((*raw)[0] == 0x05) {
+                LOG_ERROR("Bootloader error: code = 0x%02X", (*raw)[1]);
+                return std::nullopt;
+            }
+            if ((*raw)[0] != command) {
+                LOG_ERROR("Unexpected response command 0x%02X (expected 0x%02X)", (*raw)[0], command);
+                return std::nullopt;
+            }
+            return raw;
+        };
 
     auto decodeGetInfo = [](const std::vector<uint8_t>& raw) -> std::optional<BootloaderInfo> {
-        if (raw.size() < 14) {
-            return std::nullopt;
-        }
-
+        if (raw.size() < 14) return std::nullopt;
         BootloaderInfo info{};
         info.version = static_cast<int32_t>(
             static_cast<uint32_t>(raw[1]) |
@@ -440,15 +426,13 @@ bool BootloaderProtocol::flashFirmware(const std::vector<uint8_t>& firmware) {
             (static_cast<uint32_t>(raw[11]) << 16) |
             (static_cast<uint32_t>(raw[12]) << 24);
         info.typeId = raw[13];
-
         return info;
-    };
+        };
 
-    auto infoRaw = sendRequest(commandGetInfo, {}, true, 5s);
-    if (!infoRaw) {
-        cleanup();
-        return false;
-    }
+    const auto cmdTimeout = std::chrono::milliseconds(config.commandTimeoutMs);
+
+    auto infoRaw = sendRequest(commandGetInfo, {}, true, cmdTimeout);
+    if (!infoRaw) { cleanup(); return false; }
 
     auto infoOption = decodeGetInfo(*infoRaw);
     if (!infoOption) {
@@ -459,40 +443,32 @@ bool BootloaderProtocol::flashFirmware(const std::vector<uint8_t>& firmware) {
 
     const BootloaderInfo info = *infoOption;
 
-    LOG_BLUETOOTH("Bootloader info: version = %d start = 0x%08X type = 0x%02X", info.version, info.startAddress, info.endAddress, info.typeId);
-
-    // Minimal validation for Control+ Technic target
-    // Printer tooling matches the firmware metadata device-id to the detected hub kind
-    // If you composite firmware bootloader contains a metadata file, this check is the place to validate it
-    // In this variant we do not re-parse the metadata here because flashfirmware() accepts a bootloader only for now
-
-    // For the technic hub this usually works with write-with-response, but printer uses
-    // no-response for most hubs and handles city hub specially
-    // we keep response mode enabled for better compatibility with your current transport layer
+    LOG_BLUETOOTH("Bootloader info: version = %d start = 0x%08X end = 0x%08X type = 0x%02X",
+        info.version, info.startAddress, info.endAddress, info.typeId);
 
     uint32_t firmwareSize = static_cast<uint32_t>(firmware.size());
     uint32_t alignedSize = ((firmwareSize + 1023u) / 1024u) * 1024u;
 
+    const uint32_t flashStart = config.flashStartAddress;
     std::vector<uint8_t> erasePayload;
     erasePayload.reserve(8);
-    erasePayload.push_back(static_cast<uint8_t>(defaultTechnicFlashStart & 0xFF));
-    erasePayload.push_back(static_cast<uint8_t>((defaultTechnicFlashStart >> 8) & 0xFF));
-    erasePayload.push_back(static_cast<uint8_t>((defaultTechnicFlashStart >> 16) & 0xFF));
-    erasePayload.push_back(static_cast<uint8_t>((defaultTechnicFlashStart >> 24) & 0xFF));
+    erasePayload.push_back(static_cast<uint8_t>(flashStart & 0xFF));
+    erasePayload.push_back(static_cast<uint8_t>((flashStart >> 8) & 0xFF));
+    erasePayload.push_back(static_cast<uint8_t>((flashStart >> 16) & 0xFF));
+    erasePayload.push_back(static_cast<uint8_t>((flashStart >> 24) & 0xFF));
     erasePayload.push_back(static_cast<uint8_t>(alignedSize & 0xFF));
     erasePayload.push_back(static_cast<uint8_t>((alignedSize >> 8) & 0xFF));
     erasePayload.push_back(static_cast<uint8_t>((alignedSize >> 16) & 0xFF));
     erasePayload.push_back(static_cast<uint8_t>((alignedSize >> 24) & 0xFF));
 
-    if (!sendRequest(commandEraseFlash, erasePayload, true, 5s)) {
+    if (!sendRequest(commandEraseFlash, erasePayload, true, cmdTimeout)) {
         LOG_ERROR("Erase flash failed");
         cleanup();
         return false;
     }
 
-    std::this_thread::sleep_for(200ms);
+    std::this_thread::sleep_for(std::chrono::milliseconds(config.eraseSettleMs));
 
-    // Important: payload is exactly 4 bytes little-endian firmware size
     const std::vector<uint8_t> initializePayload = {
         static_cast<uint8_t>(firmwareSize & 0xFF),
         static_cast<uint8_t>((firmwareSize >> 8) & 0xFF),
@@ -500,22 +476,18 @@ bool BootloaderProtocol::flashFirmware(const std::vector<uint8_t>& firmware) {
         static_cast<uint8_t>((firmwareSize >> 24) & 0xFF),
     };
 
-    if (!sendRequest(commandInitializeLoader, initializePayload, true, 5s)) {
+    if (!sendRequest(commandInitializeLoader, initializePayload, true, cmdTimeout)) {
         LOG_ERROR("INIT_LOADER failed");
         cleanup();
         return false;
-    }    
-
-    // The current packet format is:
-    // [0x22][length][address(4 bytes)][chunk data]
-    // With a 32-byte max write size, chunk data must stay at 24 bytes
+    }
 
     std::size_t offset = 0;
     uint32_t address = info.startAddress;
     std::size_t chunkIndex = 0;
 
     while (offset < firmware.size()) {
-        size_t chunkSize = std::min(programChunkSize, firmware.size() - offset);
+        size_t chunkSize = std::min(config.programChunkSize, firmware.size() - offset);
         bool isFinalChunk = (offset + chunkSize) == firmware.size();
 
         std::vector<uint8_t> payload;
@@ -525,14 +497,14 @@ bool BootloaderProtocol::flashFirmware(const std::vector<uint8_t>& firmware) {
         payload.push_back(static_cast<uint8_t>((address >> 8) & 0xFF));
         payload.push_back(static_cast<uint8_t>((address >> 16) & 0xFF));
         payload.push_back(static_cast<uint8_t>((address >> 24) & 0xFF));
-        
+
         payload.insert(payload.end(),
             firmware.begin() + static_cast<std::ptrdiff_t>(offset),
             firmware.begin() + static_cast<std::ptrdiff_t>(offset + chunkSize));
-        
         payload.resize(1 + 4 + chunkSize, 0xFF);
 
-        if (!sendRequest(commandProgramFlash, payload, false, isFinalChunk ? 5s : 0ms, isFinalChunk)) {
+        const auto programTimeout = isFinalChunk ? cmdTimeout : std::chrono::milliseconds(0);
+        if (!sendRequest(commandProgramFlash, payload, false, programTimeout, isFinalChunk)) {
             LOG_ERROR("PROGRAM_FLASH failed at offset %zu", offset);
             cleanup();
             return false;
@@ -543,22 +515,23 @@ bool BootloaderProtocol::flashFirmware(const std::vector<uint8_t>& firmware) {
         ++chunkIndex;
         LOG_INFO("Progress: %zu / %zu", offset, firmware.size());
 
-        std::this_thread::sleep_for(2ms);
-        if (chunkIndex % 10 == 0 && !isFinalChunk) {
-            (void)sendRequest(commandGetChecksum, {}, false, 500ms, true);
+        std::this_thread::sleep_for(std::chrono::milliseconds(config.chunkDelayMs));
+        if (config.checksumEveryN > 0 &&
+            chunkIndex % config.checksumEveryN == 0 && !isFinalChunk) {
+            (void)sendRequest(commandGetChecksum, {}, false, std::chrono::milliseconds(500), true);
         }
     }
 
-    std::this_thread::sleep_for(200ms);
+    std::this_thread::sleep_for(std::chrono::milliseconds(config.programSettleMs));
 
-    if (!sendRequest(commandStartApplication, {}, false, 0ms, false)) {
+    if (!sendRequest(commandStartApplication, {}, false, std::chrono::milliseconds(0), false)) {
         LOG_ERROR("START_APPLICATION write failed");
         cleanup();
         return false;
     }
 
     LOG_INFO("Application start command sent, hub will now reboot");
-    std::this_thread::sleep_for(500ms);
+    std::this_thread::sleep_for(std::chrono::milliseconds(config.startAppSettleMs));
 
     cleanup();
     LOG_INFO("Firmware flashed successfully");
