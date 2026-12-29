@@ -14,6 +14,10 @@ public:
         // Шаг заполнения (мм).
         double fillStepMm = 3.0;
 
+        // Минимальная длина сегмента заливки (мм) — микро-сегменты
+        // короче этого отбрасываются.
+        double fillMinLineMm = 0.001;
+
         // --- Скелетизация ---
         double skelResolutionMm = 0.0;     // 0 = авто (по толщине линии)
         double skelSimplifyMm = 0.05;
