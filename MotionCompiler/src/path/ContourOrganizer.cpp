@@ -268,7 +268,7 @@ void ContourOrganizer::emitSkeleton(ImageProfile& result,
     skeleton.junctionMergeRatio = config.skelJunctionMergeRatio;
 
     RouterConfig router;
-    router.maxRetrace = config.skelMaxRetrace;
+    router.maxRetraceMm = config.skelMaxRetraceMm;
     router.flipY = flipY;
 
     for (auto& s : routeStrokes(buildSkeletonGraph(rings, skeleton), router)) {
