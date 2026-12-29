@@ -1,15 +1,24 @@
-#pragma once
+п»ї#pragma once
 
 #include "Skeletonizer.h"
 
 #include <vector>
 
 struct RouterConfig {
-    // Максимальная длина повторного прохода по уже нарисованному вместо
-    // подъёма пера, в долях размера буквы. 0 = никогда не проходить повторно.
-    double maxRetrace = 1.5;
+    // Maximum retrace length in mm. Retracing (pen going over already
+    // drawn ink) is only acceptable for very short returns near junctions
+    // where ink already overlaps. Longer retraces leave visible double
+    // lines and degrade print quality.
+    //
+    // When the shortest path between two odd-degree skeleton nodes
+    // exceeds this, the pen lifts instead (pen-up travel).
+    //
+    // Typical value: 1вЂ“3Г— the pen stroke width (2 Г— graph.strokeRadius).
+    // 0 = never retrace (always lift between strokes, best quality,
+    //     most pen-up moves).
+    double maxRetraceMm = 2.0;
 
-    bool flipY = true;   // true: ось Y станка направлена вверх
+    bool flipY = true;   // true: РѕСЃСЊ Y СЃС‚Р°РЅРєР° РЅР°РїСЂР°РІР»РµРЅР° РІРІРµСЂС…
 };
 
 struct PenStroke {
@@ -17,5 +26,5 @@ struct PenStroke {
     bool closed = false;
 };
 
-// Превращает граф скелета в штрихи в порядке печати.
+// РџСЂРµРІСЂР°С‰Р°РµС‚ РіСЂР°С„ СЃРєРµР»РµС‚Р° РІ С€С‚СЂРёС…Рё РІ РїРѕСЂСЏРґРєРµ РїРµС‡Р°С‚Рё.
 std::vector<PenStroke> routeStrokes(const SkeletonGraph& graph, const RouterConfig& config);
