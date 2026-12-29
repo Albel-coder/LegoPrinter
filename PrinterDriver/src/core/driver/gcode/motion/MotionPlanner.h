@@ -1,62 +1,52 @@
 ﻿#pragma once
 
-#include <cstdint>
+#include <cstddef>
 #include <vector>
 
+// Планировщик пути: геометрия -> потолки скорости -> s(t).
+// Длины в шагах (градусах мотора), скорости в шагах/с, ускорения в шагах/с^2.
 namespace motion {
 
-    // Все скорости в шагах/с, ускорения в шагах/с^2, длины в шагах.
+    struct Vec2 {
+        double x = 0.0;
+        double y = 0.0;
+    };
+
     struct PlannerConfig {
         double maxAccel = 1000.0;
-        double junctionDeviation = 3.0;    // допуск скругления на стыке, шагов
         double maxVelocity = 1200.0;
-        double junctionMinFactor = 0.0;
+        double lateralAccel = 1500.0;      // центростремительное: задаёт скорость на поворотах
+        double curveWindow = 8.0;          // база измерения кривизны
+        double simplifyTolerance = 0.5;    // убирает мелкий "шум" контура
+        double sampleStep = 1.0;           // шаг дискретизации пути
+        double cornerRound = 0.0;          // на сколько можно уйти от вершины, скругляя острый угол
     };
 
-    // Отрезок в координатах МОТОРОВ.
-    struct MoveSegment {
-        int32_t dx = 0;
-        int32_t dy = 0;
-        double  length = 0.0;
-        double  requestedVelocity = 0.0;
-        double  accel = 0.0;               // 0 = cfg.maxAccel
-        double  maxExitVelocity = 1e9;     // потолок скорости в конце отрезка
+    struct Path {
+        std::vector<Vec2>   pts;
+        std::vector<double> s;             // длина дуги до точки
+        std::vector<double> vmax;          // потолок скорости в точке
+        size_t size() const { return pts.size(); }
     };
 
-    struct PlannedSegment {
-        double vEntry = 0.0;
-        double vExit = 0.0;
-        double vPeak = 0.0;
-        double accel = 0.0;
-        double tAcc = 0.0;
-        double tCruise = 0.0;
-        double tDec = 0.0;
-        double durationSec = 0.0;
-    };
+    // Отрезок poly[i] -> poly[i+1] идёт с подачей feed[i].
+    Path buildPath(const std::vector<Vec2>& poly, const std::vector<double>& feed, const PlannerConfig& cfg);
 
-    struct ProfileTiming {
-        double duration = 0.0;
-        double vPeak = 0.0;
-        double tAcc = 0.0;
-        double tCruise = 0.0;
-        double tDec = 0.0;
-    };
+    // Прямой и обратный проход: старт и финиш с нулевой скоростью.
+    std::vector<double> planSpeeds(const Path& path, double accel);
 
-    class MotionPlanner {
-    public:
-        explicit MotionPlanner(const PlannerConfig& cfg);
+    // Время прохождения интервала [i, i+1].
+    double intervalTime(const Path& path, const std::vector<double>& v, size_t i, double accel);
 
-        // Планирует цепочку, которая начинается и заканчивается остановкой.
-        std::vector<PlannedSegment> plan(const std::vector<MoveSegment>& segments) const;
+    // s(t) с шагом dt; dwell[i] - выдержка на месте в точке i.
+    std::vector<double> sampleArc(const Path& path, const std::vector<double>& v,
+        const std::vector<double>& dwell, double accel, double dt);
 
-        static ProfileTiming computeProfile(
-            double length, double vIn, double vOut,
-            double vMax, double maxAccel);
+    // Скользящее среднее (ограничивает рывок). Результат длиннее входа на window-1.
+    std::vector<double> movingAverage(const std::vector<double>& x, size_t window);
 
-    private:
-        PlannerConfig cfg;
-
-        double junctionVelocity(const MoveSegment& a, const MoveSegment& b) const;
-    };
+    // Трапеция "из нуля в ноль": минимальное время и доля пути в момент t.
+    double moveTime(double dist, double vmax, double accel);
+    double moveFraction(double dist, double vmax, double accel, double t);
 
 } // namespace motion
