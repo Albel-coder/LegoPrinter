@@ -3,37 +3,62 @@
 #include <opencv2/imgcodecs.hpp>
 #include <opencv2/imgproc.hpp>
 
+#include <algorithm>
 #include <cmath>
+#include <limits>
 #include <utility>
 #include <vector>
 
 namespace {
 
-    void generatePreview(const ImageProfile& contours,
-        double wMm, double hMm,
+    void generatePreview(const ImageProfile& strokes,
         const std::string& path) {
-        const int ppm = 4;
-        const int canvasW = static_cast<int>(wMm * ppm) + 20;
-        const int canvasH = static_cast<int>(hMm * ppm) + 20;
+        if (strokes.contours.empty()) return;
+
+        // --- Границы по фактическим точкам ---
+        double minX = std::numeric_limits<double>::infinity();
+        double maxX = -std::numeric_limits<double>::infinity();
+        double minY = std::numeric_limits<double>::infinity();
+        double maxY = -std::numeric_limits<double>::infinity();
+
+        for (const auto& c : strokes.contours) {
+            for (const auto& p : c.points) {
+                minX = std::min(minX, p.x);
+                maxX = std::max(maxX, p.x);
+                minY = std::min(minY, p.y);
+                maxY = std::max(maxY, p.y);
+            }
+        }
+        if (!(minX <= maxX) || !(minY <= maxY)) return;
+
+        const double ppm = 4.0;          // пикселей на мм
+        const int margin = 20;           // px
+
+        const int canvasW = static_cast<int>(std::ceil((maxX - minX) * ppm))
+            + 2 * margin;
+        const int canvasH = static_cast<int>(std::ceil((maxY - minY) * ppm))
+            + 2 * margin;
         if (canvasW <= 0 || canvasH <= 0) return;
 
         cv::Mat canvas(canvasH, canvasW, CV_8UC3, cv::Scalar(255, 255, 255));
 
-        for (const auto& c : contours.contours) {
+        auto toPx = [&](const Point& p) -> cv::Point {
+            const int x = static_cast<int>(std::lround((p.x - minX) * ppm)) + margin;
+            const int y = static_cast<int>(std::lround((maxY - p.y) * ppm)) + margin;
+            return cv::Point(x, y);
+            };
+
+        for (const auto& c : strokes.contours) {
             if (c.points.empty()) continue;
 
             std::vector<cv::Point> px;
             px.reserve(c.points.size());
-            for (const auto& p : c.points) {
-                const int x = static_cast<int>(std::round(p.x * ppm)) + 10;
-                const int y = static_cast<int>(std::round((hMm - p.y) * ppm)) + 10;
-                px.emplace_back(x, y);
-            }
+            for (const auto& p : c.points) px.push_back(toPx(p));
 
             if (px.size() >= 2) {
                 cv::polylines(canvas,
                     std::vector<std::vector<cv::Point>>{px},
-                    true, cv::Scalar(0, 0, 0), 2, cv::LINE_AA);
+                    c.closed, cv::Scalar(0, 0, 0), 2, cv::LINE_AA);
             }
             for (const auto& p : px) {
                 cv::circle(canvas, p, 2, cv::Scalar(0, 0, 255), -1);
@@ -63,7 +88,8 @@ bool MotionCompiler::compileImageProfiles(const std::string& inputImage,
     const double hMm = static_cast<double>(image.rows) * scale;
 
     cv::Mat field = imageProcessor.buildField(image);
-    ImageProfile profile = imageProcessor.extractContours(field, scale);
+
+    ImageProfile profile = imageProcessor.extractContours(field, image, scale);
     if (profile.contours.empty()) return false;
 
     PathSimplifier simplifier(config.path);
@@ -81,8 +107,9 @@ bool MotionCompiler::compileImageProfiles(const std::string& inputImage,
     GCodeWriter writer(gcodeCfg);
     if (!writer.write(strokes, outputGcode)) return false;
 
+    // Превью строим по ИТОГОВЫМ штрихам — то, что реально печатается.
     if (config.generatePreview && !config.previewPath.empty()) {
-        generatePreview(simplified, wMm, hMm, config.previewPath);
+        generatePreview(strokes, config.previewPath);
     }
 
     return true;
