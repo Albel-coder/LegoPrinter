@@ -15,18 +15,15 @@ public:
     Contour simplify(const Contour& contour) const;
     ImageProfile simplify(const ImageProfile& profile) const;
 
-    // Public для тестов.
+    // Public для тестов и для ContourOrganizer.
     static double pointLineDistance(const Point& p, const Point& a, const Point& b);
+    static std::vector<Point> simplifyOpen(const std::vector<Point>& points, double epsilon);
+    static std::vector<Point> simplifyClosed(const std::vector<Point>& points, double epsilon);
 
 private:
-    // Классический RDP по открытой полилинии.
     static void rdp(const std::vector<Point>& input,
         double epsilon,
         std::vector<Point>& output);
-
-    // RDP для замкнутого контура: расщепляем в самой удалённой от P[0] точке.
-    static std::vector<Point> simplifyClosed(const std::vector<Point>& points,
-        double epsilon);
 
     PathSimplificationConfig config;
 };
