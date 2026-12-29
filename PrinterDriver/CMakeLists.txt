@@ -78,6 +78,10 @@ set(CORE_SOURCE
 	
 	src/logging/LogManager.h
 	src/logging/LogManager.cpp
+	
+	src/config/AppConfig.h
+	src/config/ConfigIO.h
+	src/config/ConfigIO.cpp
 )
 
 if(WIN32)
