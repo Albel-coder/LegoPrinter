@@ -8,11 +8,18 @@
 
 class ImageProcessor {
 public:
-    enum class ColorMode { Red, Black, Dark };
+    enum class ColorMode {
+        Red,     // только красные пиксели (старое поведение)
+        Black,   // только «чёрные» (по max каналу)
+        Dark,    // тёмные (по яркости)
+        Multi    // все не-белые пиксели — для цветного режима
+    };
 
     struct Config {
-        // Какие пиксели считать "рисунком"
-        ColorMode colorMode = ColorMode::Red;
+        // Какие пиксели считать «рисунком».
+        // Multi — используется по умолчанию, чтобы каждый контур
+        // получил свой цвет и был обработан по цвету.
+        ColorMode colorMode = ColorMode::Multi;
         int blackThreshold = 128;
         int redHueLow = 10;
         int redHueHigh = 160;
@@ -32,16 +39,17 @@ public:
 
     explicit ImageProcessor(Config config = {});
 
-    // Загружает и нормализует в CV_8UC3 BGR (uint16 -> uint8, RGBA -> BGR с white-композитом).
+    // Загружает и нормализует в CV_8UC3 BGR.
     bool loadImage(const std::string& filename, cv::Mat& image) const;
 
-    // Строит "поле рисования" в [0,1], CV_32F, размер = размер изображения.
+    // Строит «поле рисования» в [0,1], CV_32F.
     cv::Mat buildField(const cv::Mat& image) const;
 
-    // Апскейлит поле, бинаризует, извлекает контуры через RETR_CCOMP,
-    // конвертирует пиксели в мм, фильтрует по площади, резолвит parent-индексы.
-    // В возвращаемых Contour заполнены и sourcePoints, и points (raw).
-    ImageProfile extractContours(const cv::Mat& field, double scale) const;
+    // colorImage (BGR) — исходное изображение для вычисления среднего
+    // цвета каждого контура. Если пусто — color останется {0,0,0}.
+    ImageProfile extractContours(const cv::Mat& field,
+        const cv::Mat& colorImage,
+        double scale) const;
 
 private:
     Config config;
