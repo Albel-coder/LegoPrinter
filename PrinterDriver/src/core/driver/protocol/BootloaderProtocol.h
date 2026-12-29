@@ -3,27 +3,31 @@
 #include "../core/driver/interfaces/ITransport.h"
 #include "../logging/LogManager.h"
 #include "Constants.h"
+#include "config/AppConfig.h"
 
 #include <vector>
 
 class BootloaderProtocol {
 public:
-	explicit BootloaderProtocol(ITransport& transportPointer);
+    explicit BootloaderProtocol(ITransport& transportPointer,
+        BootloaderConfig config = BootloaderConfig{});
 
-	// transport must already be connected to the hub in bootloader / official mode
-	bool flashFirmware(const std::vector<uint8_t>& firmwareBootloader);
+    bool flashFirmware(const std::vector<uint8_t>& firmwareBootloader);
 
-	void testBootloader() const {
-		LOG_INFO("testBootloader called on %p", this);
-	}
+    void setConfig(const BootloaderConfig& c) { config = c; }
+    const BootloaderConfig& getConfig() const { return config; }
+
+    void testBootloader() const {
+        LOG_INFO("testBootloader called on %p", this);
+    }
 
 private:
-	ITransport& transport;
-	Characteristic bootloaderChar;
+    ITransport& transport;
+    BootloaderConfig config;
+    Characteristic bootloaderChar;
 
-	bool discover();
+    bool discover();
 
-	std::vector<uint8_t> BootloaderProtocol::makePacket(
-		uint8_t subCommand,
-		const std::vector<uint8_t>& payload) const;
+    std::vector<uint8_t> makePacket(uint8_t subCommand,
+        const std::vector<uint8_t>& payload) const;
 };
