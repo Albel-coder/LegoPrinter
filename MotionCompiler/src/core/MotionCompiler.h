@@ -23,6 +23,10 @@ public:
         // Превью
         std::string previewPath = "preview.png";
         bool generatePreview = true;
+        double previewPpm = 4.0;       // пикселей на мм
+        int previewMarginPx = 20;      // поля, px
+        int previewLineWidth = 2;      // толщина линии контура, px
+        int previewPointRadius = 2;    // радиус точки-вершины, px
     };
 
     MotionCompiler();
@@ -37,6 +41,15 @@ public:
     // Оставлено как заглушка для совместимости с C API.
     bool compileCode(const std::string& inputFilename,
         const std::string& outputFilename) const;
+
+    // --- I/O настроек ---
+    // Загружает настройки из INI-подобного файла в `this->config`.
+    // Неизвестные секции/ключи игнорируются, отсутствующие — сохраняют
+    // текущие значения. Возвращает false при ошибке открытия/парсинга.
+    bool loadConfig(const std::string& path);
+
+    // Сохраняет текущий `this->config` в INI-подобный файл.
+    bool saveConfig(const std::string& path) const;
 
 private:
     Config config;
