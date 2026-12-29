@@ -29,6 +29,16 @@ extern "C" {
         return compiler->compileCode(inputFilename, outputFilename);
     }
 
+    MOTION_COMPILER_API bool LoadConfig(MotionCompilerHandle handle, const char* path) {
+        if (!handle || !path) return false;
+        return static_cast<MotionCompiler*>(handle)->loadConfig(path);
+    }
+
+    MOTION_COMPILER_API bool SaveConfig(MotionCompilerHandle handle, const char* path) {
+        if (!handle || !path) return false;
+        return static_cast<MotionCompiler*>(handle)->saveConfig(path);
+    }
+
 #ifdef __cplusplus
 } // extern "C"
 #endif
