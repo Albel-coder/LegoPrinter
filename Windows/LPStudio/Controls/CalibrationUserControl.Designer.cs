@@ -2,38 +2,37 @@
 {
     partial class CalibrationUserControl
     {
-        /// <summary> 
-        /// Required constructor variable.
-        /// </summary>
         private System.ComponentModel.IContainer components = null;
 
-        /// <summary> 
-        /// Release all used resources.
-        /// </summary>
-        /// <param name="disposing">true if the managed resource should be disposed; otherwise, false.</param>
         protected override void Dispose(bool disposing)
         {
-            if (disposing && (components != null))
+            if (disposing)
             {
-                components.Dispose();
+                if (components != null) components.Dispose();
+
+                if (printerController != null && ownsController)
+                {
+                    try { printerController.Dispose(); }
+                    catch { /* best effort */ }
+                }
             }
             base.Dispose(disposing);
         }
 
-        #region Код, автоматически созданный конструктором компонентов
+        #region Component Designer generated code
 
-        /// <summary> 
-        /// Required method for constructor support - do not modify 
-        /// the contents of this method using a code editor.
-        /// </summary>
         private void InitializeComponent()
         {
             this.tableLayoutPanel = new System.Windows.Forms.TableLayoutPanel();
             this.tableLayoutPanelMainMenu = new System.Windows.Forms.TableLayoutPanel();
             this.panelPrinter = new System.Windows.Forms.Panel();
-            this.buttonCalibratePrinter = new System.Windows.Forms.Button();
             this.panelPrinterHead = new System.Windows.Forms.Panel();
             this.labelPrinterHead = new System.Windows.Forms.Label();
+            this.textBoxConfigPath = new System.Windows.Forms.TextBox();
+            this.buttonBrowse = new System.Windows.Forms.Button();
+            this.buttonOpenInEditor = new System.Windows.Forms.Button();
+            this.buttonLoadConfig = new System.Windows.Forms.Button();
+            this.openFileDialog = new System.Windows.Forms.OpenFileDialog();
             this.tableLayoutPanel.SuspendLayout();
             this.tableLayoutPanelMainMenu.SuspendLayout();
             this.panelPrinter.SuspendLayout();
@@ -74,23 +73,16 @@
             // panelPrinter
             // 
             this.panelPrinter.BackColor = System.Drawing.Color.FromArgb(((int)(((byte)(38)))), ((int)(((byte)(38)))), ((int)(((byte)(41)))));
-            this.panelPrinter.Controls.Add(this.buttonCalibratePrinter);
+            this.panelPrinter.Controls.Add(this.textBoxConfigPath);
+            this.panelPrinter.Controls.Add(this.buttonBrowse);
+            this.panelPrinter.Controls.Add(this.buttonLoadConfig);
+            this.panelPrinter.Controls.Add(this.buttonOpenInEditor);
             this.panelPrinter.Controls.Add(this.panelPrinterHead);
             this.panelPrinter.Dock = System.Windows.Forms.DockStyle.Top;
             this.panelPrinter.Location = new System.Drawing.Point(3, 3);
             this.panelPrinter.Name = "panelPrinter";
             this.panelPrinter.Size = new System.Drawing.Size(205, 227);
             this.panelPrinter.TabIndex = 0;
-            // 
-            // buttonCalibratePrinter
-            // 
-            this.buttonCalibratePrinter.Location = new System.Drawing.Point(32, 62);
-            this.buttonCalibratePrinter.Name = "buttonCalibratePrinter";
-            this.buttonCalibratePrinter.Size = new System.Drawing.Size(136, 42);
-            this.buttonCalibratePrinter.TabIndex = 1;
-            this.buttonCalibratePrinter.Text = "Calibrate printer";
-            this.buttonCalibratePrinter.UseVisualStyleBackColor = true;
-            this.buttonCalibratePrinter.Click += new System.EventHandler(this.buttonCalibratePrinter_Click);
             // 
             // panelPrinterHead
             // 
@@ -112,16 +104,73 @@
             this.labelPrinterHead.Text = "Printer";
             this.labelPrinterHead.TextAlign = System.Drawing.ContentAlignment.MiddleCenter;
             // 
+            // textBoxConfigPath
+            // 
+            this.textBoxConfigPath.BackColor = System.Drawing.Color.FromArgb(((int)(((byte)(38)))), ((int)(((byte)(38)))), ((int)(((byte)(41)))));
+            this.textBoxConfigPath.ForeColor = System.Drawing.Color.FromArgb(((int)(((byte)(150)))), ((int)(((byte)(150)))), ((int)(((byte)(150)))));
+            this.textBoxConfigPath.Location = new System.Drawing.Point(32, 55);
+            this.textBoxConfigPath.Name = "textBoxConfigPath";
+            this.textBoxConfigPath.Size = new System.Drawing.Size(145, 22);
+            this.textBoxConfigPath.TabIndex = 1;
+            // 
+            // buttonBrowse
+            // 
+            this.buttonBrowse.BackColor = System.Drawing.Color.FromArgb(((int)(((byte)(51)))), ((int)(((byte)(51)))), ((int)(((byte)(55)))));
+            this.buttonBrowse.FlatAppearance.BorderSize = 0;
+            this.buttonBrowse.FlatStyle = System.Windows.Forms.FlatStyle.Flat;
+            this.buttonBrowse.ForeColor = System.Drawing.Color.FromArgb(((int)(((byte)(212)))), ((int)(((byte)(212)))), ((int)(((byte)(212)))));
+            this.buttonBrowse.Location = new System.Drawing.Point(32, 85);
+            this.buttonBrowse.Name = "buttonBrowse";
+            this.buttonBrowse.Size = new System.Drawing.Size(145, 25);
+            this.buttonBrowse.TabIndex = 2;
+            this.buttonBrowse.Text = "Browse...";
+            this.buttonBrowse.UseVisualStyleBackColor = false;
+            this.buttonBrowse.Click += new System.EventHandler(this.buttonBrowse_Click);
+            // 
+            // buttonLoadConfig
+            // 
+            this.buttonLoadConfig.BackColor = System.Drawing.Color.FromArgb(((int)(((byte)(51)))), ((int)(((byte)(51)))), ((int)(((byte)(55)))));
+            this.buttonLoadConfig.FlatAppearance.BorderSize = 0;
+            this.buttonLoadConfig.FlatStyle = System.Windows.Forms.FlatStyle.Flat;
+            this.buttonLoadConfig.ForeColor = System.Drawing.Color.FromArgb(((int)(((byte)(212)))), ((int)(((byte)(212)))), ((int)(((byte)(212)))));
+            this.buttonLoadConfig.Location = new System.Drawing.Point(32, 115);
+            this.buttonLoadConfig.Name = "buttonLoadConfig";
+            this.buttonLoadConfig.Size = new System.Drawing.Size(145, 25);
+            this.buttonLoadConfig.TabIndex = 3;
+            this.buttonLoadConfig.Text = "Load config";
+            this.buttonLoadConfig.UseVisualStyleBackColor = false;
+            this.buttonLoadConfig.Click += new System.EventHandler(this.buttonLoadConfig_Click);
+            // 
+            // buttonOpenInEditor
+            // 
+            this.buttonOpenInEditor.BackColor = System.Drawing.Color.FromArgb(((int)(((byte)(51)))), ((int)(((byte)(51)))), ((int)(((byte)(55)))));
+            this.buttonOpenInEditor.FlatAppearance.BorderSize = 0;
+            this.buttonOpenInEditor.FlatStyle = System.Windows.Forms.FlatStyle.Flat;
+            this.buttonOpenInEditor.ForeColor = System.Drawing.Color.FromArgb(((int)(((byte)(212)))), ((int)(((byte)(212)))), ((int)(((byte)(212)))));
+            this.buttonOpenInEditor.Location = new System.Drawing.Point(32, 145);
+            this.buttonOpenInEditor.Name = "buttonOpenInEditor";
+            this.buttonOpenInEditor.Size = new System.Drawing.Size(145, 25);
+            this.buttonOpenInEditor.TabIndex = 4;
+            this.buttonOpenInEditor.Text = "Open in Editor";
+            this.buttonOpenInEditor.UseVisualStyleBackColor = false;
+            this.buttonOpenInEditor.Click += new System.EventHandler(this.buttonOpenInEditor_Click);
+            // 
+            // openFileDialog
+            // 
+            this.openFileDialog.FileName = "openFileDialog";
+            // 
             // CalibrationUserControl
             // 
             this.AutoScaleDimensions = new System.Drawing.SizeF(8F, 16F);
             this.AutoScaleMode = System.Windows.Forms.AutoScaleMode.Font;
+            this.BackColor = System.Drawing.Color.FromArgb(((int)(((byte)(38)))), ((int)(((byte)(38)))), ((int)(((byte)(41)))));
             this.Controls.Add(this.tableLayoutPanel);
             this.Name = "CalibrationUserControl";
             this.Size = new System.Drawing.Size(1032, 724);
             this.tableLayoutPanel.ResumeLayout(false);
             this.tableLayoutPanelMainMenu.ResumeLayout(false);
             this.panelPrinter.ResumeLayout(false);
+            this.panelPrinter.PerformLayout();
             this.panelPrinterHead.ResumeLayout(false);
             this.ResumeLayout(false);
         }
@@ -133,6 +182,10 @@
         private System.Windows.Forms.Panel panelPrinter;
         private System.Windows.Forms.Panel panelPrinterHead;
         private System.Windows.Forms.Label labelPrinterHead;
-        private System.Windows.Forms.Button buttonCalibratePrinter;
+        private System.Windows.Forms.TextBox textBoxConfigPath;
+        private System.Windows.Forms.Button buttonBrowse;
+        private System.Windows.Forms.Button buttonOpenInEditor;
+        private System.Windows.Forms.Button buttonLoadConfig;
+        private System.Windows.Forms.OpenFileDialog openFileDialog;
     }
 }

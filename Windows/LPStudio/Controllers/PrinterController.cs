@@ -1,21 +1,11 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.IO;
-using System.IO.Ports;
-using System.Net.NetworkInformation;
 using System.Runtime.InteropServices;
-using System.Runtime.InteropServices.ComTypes;
 using System.Text;
-using System.Threading;
-using System.Threading.Tasks;
-using System.Windows.Forms;
-using static PrinterController;
 
-// Class for managing a printer
 public class PrinterController : IDisposable
 {
-    // Data structures for interfacing with C++ DLLs  
-
     public enum HubMode
     {
         Unknown = 0,
@@ -66,7 +56,7 @@ public class PrinterController : IDisposable
     public struct CommandStream
     {
         public byte Port;
-        public IntPtr Commands; // Pointer to MotorCommandExe array
+        public IntPtr Commands;
         public int Count;
         public uint Timestamp;
     }
@@ -94,12 +84,11 @@ public class PrinterController : IDisposable
     public struct SpeedProfile
     {
         public byte Port;
-        public IntPtr Points; // Pointer to SpeedProfilePoint array
+        public IntPtr Points;
         public int Count;
         public int TimeoutMs;
     }
 
-    // Enums
     public enum MotorMode
     {
         STOP = 0,
@@ -113,13 +102,14 @@ public class PrinterController : IDisposable
         ENCODER_SEGMENT_COMPLETED = 1,
         ENCODER_MOVEMENT_FINISHED = 2
     }
-    // Delegates for callbacks
+
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     public delegate void EncoderCallback(byte Port, EncoderEventType EventType, double Position, IntPtr UserData);
 
     private bool Disposed = false;
     private IntPtr PrinterHandle;
     private readonly object SyncRoot = new object();
+
     public PrinterController()
     {
         PrinterHandle = CreatePrinter();
@@ -129,7 +119,7 @@ public class PrinterController : IDisposable
         }
     }
 
-    // ========== NEW FUNCTIONS ==========
+    // ========== Scan / connect ==========
 
     public List<PrinterDeviceInfo> Scan(int timeoutSeconds, bool legoOnly = true)
     {
@@ -138,32 +128,30 @@ public class PrinterController : IDisposable
         int count = SafeCall(() => PrinterScan(PrinterHandle, timeoutSeconds, legoOnly ? 1 : 0, buffer, maxDevices), 0);
         var result = new List<PrinterDeviceInfo>();
         for (int i = 0; i < count && i < maxDevices; i++)
-        {
             result.Add(buffer[i]);
-        }
         return result;
     }
 
     public bool ConnectAuto(int timeoutMs, bool legoOnly = true) =>
         SafeCall(() => PrinterConnectAuto(PrinterHandle, timeoutMs, legoOnly ? 1 : 0), false);
 
-    public bool Connect(string address) => 
+    public bool Connect(string address) =>
         SafeCall(() => PrinterConnect(PrinterHandle, address), false);
 
     public bool ReconnectLast() =>
         SafeCall(() => PrinterReconnectLast(PrinterHandle), false);
 
-    public bool Disconnect() => 
+    public bool Disconnect() =>
         SafeCall(() => PrinterDisconnect(PrinterHandle), false);
 
-    public bool IsPrinterConnect() 
+    public bool IsPrinterConnect()
         => SafeCall(() => IsConnected(PrinterHandle), false);
 
     public string GetConnectedAddress()
     {
-        var stringBuilder = new StringBuilder(64);
-        int result = SafeCall(() => PrinterGetConnectedAddress(PrinterHandle, stringBuilder, stringBuilder.Capacity), 0);
-        return result != 0 ? stringBuilder.ToString() : null;   
+        var sb = new StringBuilder(64);
+        int result = SafeCall(() => PrinterGetConnectedAddress(PrinterHandle, sb, sb.Capacity), 0);
+        return result != 0 ? sb.ToString() : null;
     }
 
     public List<PrinterDeviceInfo> GetRecentHubs()
@@ -183,7 +171,6 @@ public class PrinterController : IDisposable
     public HubMode DetectHubMode(string address)
     {
         int rawResult = SafeCall(() => PrinterDetectHubMode(PrinterHandle, address), -1);
-        Console.WriteLine($"[C#] DetectHubMode raw result = {rawResult}");
         return (HubMode)rawResult;
     }
 
@@ -196,14 +183,24 @@ public class PrinterController : IDisposable
     public bool ConnectRuntime(string address) =>
         SafeCall(() => PrinterConnectRuntime(PrinterHandle, address), false);
 
+    // ========== Config ==========
+
+    public bool LoadConfig(string path) =>
+        SafeCall(() => PrinterLoadConfig(PrinterHandle, path), false);
+
+    public bool SaveConfig(string path) =>
+        SafeCall(() => PrinterSaveConfig(PrinterHandle, path), false);
+
+    // ========== Logging / execution ==========
+
     public int GetLogCount() => SafeCall(() => GetLogCount(PrinterHandle), 0);
 
-    public string GetLogEntry(int Index)
+    public string GetLogEntry(int index)
     {
         return SafeCall(() =>
         {
-            IntPtr logEntryPtr = GetLogEntry(PrinterHandle, Index);
-            return logEntryPtr != IntPtr.Zero ? Marshal.PtrToStringAnsi(logEntryPtr) : string.Empty;
+            IntPtr ptr = GetLogEntry(PrinterHandle, index);
+            return ptr != IntPtr.Zero ? Marshal.PtrToStringAnsi(ptr) : string.Empty;
         }, string.Empty);
     }
 
@@ -213,35 +210,23 @@ public class PrinterController : IDisposable
     {
         lock (SyncRoot)
         {
-            if (Disposed)
-            {
-                throw new ObjectDisposedException("PrinterController");                
-            }
-
+            if (Disposed) throw new ObjectDisposedException("PrinterController");
             return SafeCall(() => PrinterExecuteCode(PrinterHandle, codePath), false);
-        }
-    }   
-
-    // Helper method for safely calling a DLL function
-    private T SafeCall<T>(Func<T> function, T DefaultValue = default(T))
-    {
-        if (Disposed)
-        {
-            return DefaultValue;
-        }
-
-        try
-        {
-            return function();
-        }
-        catch(Exception ex)
-        {
-            Console.WriteLine($"SafeCall exception: {ex}");
-            return DefaultValue;
         }
     }
 
-    // Importing functions from DLL
+    private T SafeCall<T>(Func<T> function, T defaultValue = default(T))
+    {
+        if (Disposed) return defaultValue;
+        try { return function(); }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"SafeCall exception: {ex}");
+            return defaultValue;
+        }
+    }
+
+    // ========== P/Invoke ==========
 
     [DllImport("LegoPrinterCore.dll", CallingConvention = CallingConvention.Cdecl)]
     private static extern IntPtr CreatePrinter();
@@ -249,9 +234,8 @@ public class PrinterController : IDisposable
     [DllImport("LegoPrinterCore.dll", CallingConvention = CallingConvention.Cdecl)]
     private static extern void DestroyPrinter(IntPtr printer);
 
-    // Connection functions
     [DllImport("LegoPrinterCore.dll", CallingConvention = CallingConvention.Cdecl)]
-    private static extern int PrinterScan(IntPtr printer, int timeoutSeconds, int legoOnly, 
+    private static extern int PrinterScan(IntPtr printer, int timeoutSeconds, int legoOnly,
         [Out] PrinterDeviceInfo[] outDevices, int maxDevices);
 
     [DllImport("LegoPrinterCore.dll", CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Ansi)]
@@ -261,7 +245,7 @@ public class PrinterController : IDisposable
     [DllImport("LegoPrinterCore.dll", CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Ansi)]
     [return: MarshalAs(UnmanagedType.I1)]
     private static extern bool PrinterConnect(IntPtr printer, string address);
-       
+
     [DllImport("LegoPrinterCore.dll", CallingConvention = CallingConvention.Cdecl)]
     [return: MarshalAs(UnmanagedType.I1)]
     private static extern bool PrinterReconnectLast(IntPtr printer);
@@ -302,6 +286,14 @@ public class PrinterController : IDisposable
     [return: MarshalAs(UnmanagedType.I1)]
     private static extern bool PrinterExecuteCode(IntPtr printer, string codePath);
 
+    [DllImport("LegoPrinterCore.dll", CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Ansi)]
+    [return: MarshalAs(UnmanagedType.I1)]
+    private static extern bool PrinterLoadConfig(IntPtr printer, string path);
+
+    [DllImport("LegoPrinterCore.dll", CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Ansi)]
+    [return: MarshalAs(UnmanagedType.I1)]
+    private static extern bool PrinterSaveConfig(IntPtr printer, string path);
+
     [DllImport("LegoPrinterCore.dll", CallingConvention = CallingConvention.Cdecl)]
     private static extern int GetLogCount(IntPtr printer);
 
@@ -311,26 +303,24 @@ public class PrinterController : IDisposable
     [DllImport("LegoPrinterCore.dll", CallingConvention = CallingConvention.Cdecl)]
     private static extern void ClearLog(IntPtr printer);
 
-    // To properly release resources
+    // ========== IDisposable ==========
+
     public void Dispose()
     {
-        if (!Disposed)
+        if (Disposed) return;
+        try
         {
-            try
+            if (PrinterHandle != IntPtr.Zero)
             {
-                Console.WriteLine("Disposing PrinterController...");
-
                 System.Threading.Thread.Sleep(100);
-
                 DestroyPrinter(PrinterHandle);
-
-                Disposed = true;
-                Console.WriteLine("PrinterController disposed successfully");
+                PrinterHandle = IntPtr.Zero;
             }
-            catch (Exception ex)
-            {
-                Console.WriteLine($"Error during printer disposal: {ex}");
-            }
+            Disposed = true;
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"Error during printer disposal: {ex}");
         }
     }
 }
@@ -343,36 +333,23 @@ public sealed class MotionCompilerController : IDisposable
     public MotionCompilerController()
     {
         compilerHandle = CreateMotionCompiler();
-
         if (compilerHandle == IntPtr.Zero)
-        {
             throw new InvalidOperationException("Failed to create MotionCompiler instance.");
-        }
     }
 
     public bool GenerateGCode(string inputPath, string outputPath)
     {
         ThrowIfDisposed();
-
         if (string.IsNullOrWhiteSpace(inputPath))
-        {
             throw new ArgumentException("Input path cannot be empty.", nameof(inputPath));
-        }
-
         if (string.IsNullOrWhiteSpace(outputPath))
-        {
             throw new ArgumentException("Output path cannot be empty.", nameof(outputPath));
-        }
-
         return CompileImageProfiles(compilerHandle, inputPath, outputPath);
     }
 
     private void ThrowIfDisposed()
     {
-        if (disposed)
-        {
-            throw new ObjectDisposedException(nameof(MotionCompilerController));
-        }
+        if (disposed) throw new ObjectDisposedException(nameof(MotionCompilerController));
     }
 
     [DllImport("MotionCompiler.dll", CallingConvention = CallingConvention.Cdecl)]
@@ -387,24 +364,16 @@ public sealed class MotionCompilerController : IDisposable
 
     public void Dispose()
     {
-        if (disposed)
-        {
-            return;
-        }
-
+        if (disposed) return;
         if (compilerHandle != IntPtr.Zero)
         {
-            DestroyMotionCompiler(compilerHandle);
+            try { DestroyMotionCompiler(compilerHandle); }
+            catch { /* best effort */ }
             compilerHandle = IntPtr.Zero;
         }
-
         disposed = true;
-
         GC.SuppressFinalize(this);
     }
 
-    ~MotionCompilerController()
-    {
-        Dispose();
-    }
+    ~MotionCompilerController() { Dispose(); }
 }

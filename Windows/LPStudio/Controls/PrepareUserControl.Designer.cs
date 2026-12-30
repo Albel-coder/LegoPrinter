@@ -2,58 +2,172 @@
 {
     partial class PrepareUserControl
     {
-        /// <summary> 
-        /// Required constructor variable.
-        /// </summary>
         private System.ComponentModel.IContainer components = null;
 
-        /// <summary> 
-        /// Release all used resources.
-        /// </summary>
-        /// <param name="disposing">true if the managed resource should be disposed; otherwise, false.</param>
         protected override void Dispose(bool disposing)
         {
-            if (disposing && (components != null))
+            if (disposing)
             {
-                components.Dispose();
+                if (components != null) components.Dispose();
+
+                pictureBoxInput?.Image?.Dispose();
+
+                if (motionCompilerController != null)
+                {
+                    try { motionCompilerController.Dispose(); }
+                    catch { /* best effort */ }
+                }
             }
             base.Dispose(disposing);
         }
 
-        #region Код, автоматически созданный конструктором компонентов
+        #region Component Designer generated code
 
-        /// <summary> 
-        /// Required method for constructor support - do not modify 
-        /// the contents of this method using a code editor.
-        /// </summary>
         private void InitializeComponent()
         {
-            this.generate = new System.Windows.Forms.Button();
+            this.labelInputPath = new System.Windows.Forms.Label();
+            this.textBoxInputPath = new System.Windows.Forms.TextBox();
+            this.buttonBrowseInput = new System.Windows.Forms.Button();
+            this.labelOutputPath = new System.Windows.Forms.Label();
+            this.textBoxOutputPath = new System.Windows.Forms.TextBox();
+            this.buttonBrowseOutput = new System.Windows.Forms.Button();
+            this.pictureBoxInput = new System.Windows.Forms.PictureBox();
+            this.buttonGenerate = new System.Windows.Forms.Button();
+            ((System.ComponentModel.ISupportInitialize)(this.pictureBoxInput)).BeginInit();
             this.SuspendLayout();
             // 
-            // generate
+            // labelInputPath
             // 
-            this.generate.Location = new System.Drawing.Point(42, 27);
-            this.generate.Name = "generate";
-            this.generate.Size = new System.Drawing.Size(106, 46);
-            this.generate.TabIndex = 0;
-            this.generate.Text = "generate";
-            this.generate.UseVisualStyleBackColor = true;
-            this.generate.Click += new System.EventHandler(this.generate_Click);
+            this.labelInputPath.AutoSize = true;
+            this.labelInputPath.ForeColor = System.Drawing.Color.FromArgb(((int)(((byte)(212)))), ((int)(((byte)(212)))), ((int)(((byte)(212)))));
+            this.labelInputPath.Location = new System.Drawing.Point(8, 15);
+            this.labelInputPath.Name = "labelInputPath";
+            this.labelInputPath.Size = new System.Drawing.Size(72, 16);
+            this.labelInputPath.TabIndex = 0;
+            this.labelInputPath.Text = "Input PNG:";
+            // 
+            // textBoxInputPath
+            // 
+            this.textBoxInputPath.Anchor = ((System.Windows.Forms.AnchorStyles)(((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Left)
+            | System.Windows.Forms.AnchorStyles.Right)));
+            this.textBoxInputPath.BackColor = System.Drawing.Color.FromArgb(((int)(((byte)(38)))), ((int)(((byte)(38)))), ((int)(((byte)(41)))));
+            this.textBoxInputPath.BorderStyle = System.Windows.Forms.BorderStyle.FixedSingle;
+            this.textBoxInputPath.ForeColor = System.Drawing.Color.FromArgb(((int)(((byte)(150)))), ((int)(((byte)(150)))), ((int)(((byte)(150)))));
+            this.textBoxInputPath.Location = new System.Drawing.Point(110, 12);
+            this.textBoxInputPath.Name = "textBoxInputPath";
+            this.textBoxInputPath.Size = new System.Drawing.Size(962, 22);
+            this.textBoxInputPath.TabIndex = 1;
+            // 
+            // buttonBrowseInput
+            // 
+            this.buttonBrowseInput.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Right)));
+            this.buttonBrowseInput.BackColor = System.Drawing.Color.FromArgb(((int)(((byte)(51)))), ((int)(((byte)(51)))), ((int)(((byte)(55)))));
+            this.buttonBrowseInput.FlatAppearance.BorderSize = 0;
+            this.buttonBrowseInput.FlatStyle = System.Windows.Forms.FlatStyle.Flat;
+            this.buttonBrowseInput.ForeColor = System.Drawing.Color.FromArgb(((int)(((byte)(212)))), ((int)(((byte)(212)))), ((int)(((byte)(212)))));
+            this.buttonBrowseInput.Location = new System.Drawing.Point(1078, 11);
+            this.buttonBrowseInput.Name = "buttonBrowseInput";
+            this.buttonBrowseInput.Size = new System.Drawing.Size(80, 25);
+            this.buttonBrowseInput.TabIndex = 2;
+            this.buttonBrowseInput.Text = "Browse...";
+            this.buttonBrowseInput.UseVisualStyleBackColor = false;
+            this.buttonBrowseInput.Click += new System.EventHandler(this.buttonBrowseInput_Click);
+            // 
+            // labelOutputPath
+            // 
+            this.labelOutputPath.AutoSize = true;
+            this.labelOutputPath.ForeColor = System.Drawing.Color.FromArgb(((int)(((byte)(212)))), ((int)(((byte)(212)))), ((int)(((byte)(212)))));
+            this.labelOutputPath.Location = new System.Drawing.Point(8, 45);
+            this.labelOutputPath.Name = "labelOutputPath";
+            this.labelOutputPath.Size = new System.Drawing.Size(96, 16);
+            this.labelOutputPath.TabIndex = 3;
+            this.labelOutputPath.Text = "Output G-code:";
+            // 
+            // textBoxOutputPath
+            // 
+            this.textBoxOutputPath.Anchor = ((System.Windows.Forms.AnchorStyles)(((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Left)
+            | System.Windows.Forms.AnchorStyles.Right)));
+            this.textBoxOutputPath.BackColor = System.Drawing.Color.FromArgb(((int)(((byte)(38)))), ((int)(((byte)(38)))), ((int)(((byte)(41)))));
+            this.textBoxOutputPath.BorderStyle = System.Windows.Forms.BorderStyle.FixedSingle;
+            this.textBoxOutputPath.ForeColor = System.Drawing.Color.FromArgb(((int)(((byte)(150)))), ((int)(((byte)(150)))), ((int)(((byte)(150)))));
+            this.textBoxOutputPath.Location = new System.Drawing.Point(110, 42);
+            this.textBoxOutputPath.Name = "textBoxOutputPath";
+            this.textBoxOutputPath.Size = new System.Drawing.Size(962, 22);
+            this.textBoxOutputPath.TabIndex = 4;
+            // 
+            // buttonBrowseOutput
+            // 
+            this.buttonBrowseOutput.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Right)));
+            this.buttonBrowseOutput.BackColor = System.Drawing.Color.FromArgb(((int)(((byte)(51)))), ((int)(((byte)(51)))), ((int)(((byte)(55)))));
+            this.buttonBrowseOutput.FlatAppearance.BorderSize = 0;
+            this.buttonBrowseOutput.FlatStyle = System.Windows.Forms.FlatStyle.Flat;
+            this.buttonBrowseOutput.ForeColor = System.Drawing.Color.FromArgb(((int)(((byte)(212)))), ((int)(((byte)(212)))), ((int)(((byte)(212)))));
+            this.buttonBrowseOutput.Location = new System.Drawing.Point(1078, 41);
+            this.buttonBrowseOutput.Name = "buttonBrowseOutput";
+            this.buttonBrowseOutput.Size = new System.Drawing.Size(80, 25);
+            this.buttonBrowseOutput.TabIndex = 5;
+            this.buttonBrowseOutput.Text = "Browse...";
+            this.buttonBrowseOutput.UseVisualStyleBackColor = false;
+            this.buttonBrowseOutput.Click += new System.EventHandler(this.buttonBrowseOutput_Click);
+            // 
+            // pictureBoxInput
+            // 
+            this.pictureBoxInput.Anchor = ((System.Windows.Forms.AnchorStyles)((((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Bottom)
+            | System.Windows.Forms.AnchorStyles.Left)
+            | System.Windows.Forms.AnchorStyles.Right)));
+            this.pictureBoxInput.BackColor = System.Drawing.Color.FromArgb(((int)(((byte)(51)))), ((int)(((byte)(51)))), ((int)(((byte)(55)))));
+            this.pictureBoxInput.BorderStyle = System.Windows.Forms.BorderStyle.FixedSingle;
+            this.pictureBoxInput.Location = new System.Drawing.Point(8, 75);
+            this.pictureBoxInput.Name = "pictureBoxInput";
+            this.pictureBoxInput.Size = new System.Drawing.Size(1150, 617);
+            this.pictureBoxInput.SizeMode = System.Windows.Forms.PictureBoxSizeMode.Zoom;
+            this.pictureBoxInput.TabIndex = 6;
+            this.pictureBoxInput.TabStop = false;
+            // 
+            // buttonGenerate
+            // 
+            this.buttonGenerate.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left)));
+            this.buttonGenerate.BackColor = System.Drawing.Color.FromArgb(((int)(((byte)(51)))), ((int)(((byte)(51)))), ((int)(((byte)(55)))));
+            this.buttonGenerate.FlatAppearance.BorderSize = 0;
+            this.buttonGenerate.FlatStyle = System.Windows.Forms.FlatStyle.Flat;
+            this.buttonGenerate.ForeColor = System.Drawing.Color.FromArgb(((int)(((byte)(212)))), ((int)(((byte)(212)))), ((int)(((byte)(212)))));
+            this.buttonGenerate.Location = new System.Drawing.Point(8, 699);
+            this.buttonGenerate.Name = "buttonGenerate";
+            this.buttonGenerate.Size = new System.Drawing.Size(130, 32);
+            this.buttonGenerate.TabIndex = 7;
+            this.buttonGenerate.Text = "Generate";
+            this.buttonGenerate.UseVisualStyleBackColor = false;
+            this.buttonGenerate.Click += new System.EventHandler(this.buttonGenerate_Click);
             // 
             // PrepareUserControl
             // 
             this.AutoScaleDimensions = new System.Drawing.SizeF(8F, 16F);
             this.AutoScaleMode = System.Windows.Forms.AutoScaleMode.Font;
-            this.Controls.Add(this.generate);
+            this.BackColor = System.Drawing.Color.FromArgb(((int)(((byte)(46)))), ((int)(((byte)(51)))), ((int)(((byte)(73)))));
+            this.Controls.Add(this.buttonGenerate);
+            this.Controls.Add(this.pictureBoxInput);
+            this.Controls.Add(this.buttonBrowseOutput);
+            this.Controls.Add(this.textBoxOutputPath);
+            this.Controls.Add(this.labelOutputPath);
+            this.Controls.Add(this.buttonBrowseInput);
+            this.Controls.Add(this.textBoxInputPath);
+            this.Controls.Add(this.labelInputPath);
             this.Name = "PrepareUserControl";
-            this.Size = new System.Drawing.Size(669, 471);
+            this.Size = new System.Drawing.Size(1166, 738);
+            ((System.ComponentModel.ISupportInitialize)(this.pictureBoxInput)).EndInit();
             this.ResumeLayout(false);
-
+            this.PerformLayout();
         }
 
         #endregion
 
-        private System.Windows.Forms.Button generate;
+        private System.Windows.Forms.Label labelInputPath;
+        private System.Windows.Forms.TextBox textBoxInputPath;
+        private System.Windows.Forms.Button buttonBrowseInput;
+        private System.Windows.Forms.Label labelOutputPath;
+        private System.Windows.Forms.TextBox textBoxOutputPath;
+        private System.Windows.Forms.Button buttonBrowseOutput;
+        private System.Windows.Forms.PictureBox pictureBoxInput;
+        private System.Windows.Forms.Button buttonGenerate;
     }
 }

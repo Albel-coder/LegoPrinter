@@ -51,6 +51,11 @@ namespace LPStudio
                 throw;
             }
         }
+
+        // Use this to share the same PrinterController with other tabs
+        // (e.g. CalibrationUserControl.LoadConfig then affects this controller too).
+        public PrinterController GetPrinterController() => printerController;
+
         private async void connectButton_Click(object sender, EventArgs e)
         {
             connectButton.Enabled = false;

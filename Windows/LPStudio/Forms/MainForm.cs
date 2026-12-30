@@ -1,14 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
-using System.ComponentModel;
-using System.Data;
-using System.Diagnostics;
 using System.Drawing;
-using System.Drawing.Text;
-using System.IO;
-using System.Linq;
 using System.Runtime.InteropServices;
-using System.Text;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using LPStudio.Services;
@@ -18,17 +11,12 @@ namespace LPStudio
     public partial class MainForm : Form
     {
         private readonly Dictionary<string, UserControl> tabs = new Dictionary<string, UserControl>();
-        private List<Panel> panels = new List<Panel>();
         private UserControl currentTab;
 
-        private bool isDragging = false;
-        private Point dragStartPoint = Point.Empty;
-
         private GitHubUpdateService _updateService;
-        private bool _updateChecked = false;
-        private System.Threading.Timer _updateTimer;
 
         private NotifyIcon notifyIcon;
+
         public MainForm()
         {
             InitializeComponent();
@@ -51,11 +39,18 @@ namespace LPStudio
 
         private async void MainForm_Shown(object sender, EventArgs e)
         {
-            Console.WriteLine("start MainForm_Shown");
-
             await CheckForUpdatesAsync(manualCheck: false);
+        }
 
-            Console.WriteLine("end MainForm_Shown");
+        protected override void OnFormClosing(FormClosingEventArgs e)
+        {
+            if (notifyIcon != null)
+            {
+                try { notifyIcon.Dispose(); }
+                catch { /* best effort */ }
+                notifyIcon = null;
+            }
+            base.OnFormClosing(e);
         }
 
         private void InitializeNotifyIcon()
@@ -69,31 +64,20 @@ namespace LPStudio
                 BalloonTipIcon = ToolTipIcon.Info
             };
         }
+
         private async Task CheckForUpdatesAsync(bool manualCheck = true)
         {
             try
             {
-                Console.WriteLine($"Start checking for updates (manual check: {manualCheck})");
-
                 if (_updateService == null)
                 {
-                    Console.WriteLine("The update service is not configured.");
-                    MessageBox.Show("The update service is not configured.",
-                        "Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    if (manualCheck)
+                        MessageBox.Show("The update service is not configured.",
+                            "Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
                     return;
-                }                
+                }
 
                 var updateInfo = await _updateService.CheckForUpdatesAsync(manualCheck);
-
-                Console.WriteLine($"Check result: {(updateInfo == null ? "null" : "not null")}");
-                if (updateInfo != null)
-                {
-                    Console.WriteLine($"Update available: {updateInfo.IsAvailable}");
-                    Console.WriteLine($"Current version: {updateInfo.CurrentVersion}.{updateInfo.CurrentBuild}");
-                    Console.WriteLine($"New version: {updateInfo.LatestVersion}.{updateInfo.LatestBuild}");
-                    Console.WriteLine($"Download URL: {updateInfo.DownloadUrl ?? "null"}");
-                    Console.WriteLine($"File name: {updateInfo.AssetName ?? "null"}");
-                }
 
                 if (updateInfo == null)
                 {
@@ -109,24 +93,17 @@ namespace LPStudio
                     return;
                 }
 
-                Console.WriteLine("Showing update dialog...");
                 ShowUpdateDialog(updateInfo);
             }
             catch (Exception ex)
             {
-                Console.WriteLine($"Error checking for updates: {ex.Message}");
-                Console.WriteLine($"StackTrace: {ex.StackTrace}");
-
                 if (manualCheck)
-                {
                     MessageBox.Show($"Error: {ex.Message}", "Error");
-                }
             }
         }
 
         private void ShowUpdateDialog(UpdateInfo updateInfo)
         {
-            Console.WriteLine("show update dialog");
             var dialog = new UpdateDialog(updateInfo, _updateService);
             dialog.ShowDialog();
         }
@@ -144,21 +121,28 @@ namespace LPStudio
             tabs.Add("PrepareUserControl", new PrepareUserControl());
             tabs.Add("CalibrationUserControl", new CalibrationUserControl());
 
-            foreach(KeyValuePair<string, UserControl> tab in tabs)
+            foreach (var tab in tabs)
             {
                 tab.Value.Dock = DockStyle.Fill;
                 tab.Value.Visible = false;
+                tab.Value.BackColor = Color.FromArgb(46, 51, 73);
                 contentPanel.Controls.Add(tab.Value);
+            }
+
+            // Share PrinterController so config loaded from Calibration tab
+            // affects the Device tab that actually prints.
+            if (tabs["DeviceUserControl"] is DeviceUserControl device &&
+                tabs["CalibrationUserControl"] is CalibrationUserControl calibration)
+            {
+                calibration.AttachController(device.GetPrinterController());
             }
 
             ShowTab("DeviceUserControl");
         }
+
         private void ShowTab(string tabKey)
         {
-            if (currentTab != null)
-            {
-                currentTab.Visible = false;
-            }
+            if (currentTab != null) currentTab.Visible = false;
 
             if (tabs.ContainsKey(tabKey))
             {
@@ -166,6 +150,7 @@ namespace LPStudio
                 currentTab.Visible = true;
             }
         }
+
         private void MainForm_MouseDown(object sender, MouseEventArgs e)
         {
             ReleaseCapture();
@@ -176,7 +161,6 @@ namespace LPStudio
         {
             foreach (Control childControl in control.Controls)
             {
-                // Launch buttons and other interactive elements
                 if (!(childControl is Button) &&
                     !(childControl is TextBoxBase) &&
                     !(childControl is ComboBox) &&
@@ -187,21 +171,16 @@ namespace LPStudio
                 }
 
                 if (childControl.HasChildren)
-                {
                     SubscribeAllControls(childControl);
-                }
             }
         }
 
-        private void exitButton_Click(object sender, EventArgs e)
-        {
-            Application.Exit();
-        }
-
-        private void buttonPreview_Click(object sender, EventArgs e)
-        {
-            ShowTab("PreviewUserControl");            
-        }
+        private void exitButton_Click(object sender, EventArgs e) => Application.Exit();
+        private void buttonPreview_Click(object sender, EventArgs e) => ShowTab("PreviewUserControl");
+        private void buttonPrepare_Click(object sender, EventArgs e) => ShowTab("PrepareUserControl");
+        private void buttonDevice_Click(object sender, EventArgs e) => ShowTab("DeviceUserControl");
+        private void buttonHome_Click(object sender, EventArgs e) => ShowTab("DeviceUserControl");
+        private void buttonCalibration_Click(object sender, EventArgs e) => ShowTab("CalibrationUserControl");
 
         private void restoreWindowButton_Click(object sender, EventArgs e)
         {
@@ -216,26 +195,10 @@ namespace LPStudio
                 this.restoreWindowButton.Image = global::LPStudio.Properties.Resources.maximizeWindowImage32x32;
             }
         }
+
         private void minimizeWindowButton_Click(object sender, EventArgs e)
         {
             this.WindowState = FormWindowState.Minimized;
-        }
-        private void buttonHome_Click(object sender, EventArgs e)
-        {
-            ShowTab("DeviceUserControl");
-        }
-        private void buttonPrepare_Click(object sender, EventArgs e)
-        {
-            ShowTab("PrepareUserControl");
-        }
-
-        private void buttonDevice_Click(object sender, EventArgs e)
-        {
-            ShowTab("DeviceUserControl");
-        }
-        private void buttonCalibration_Click(object sender, EventArgs e)
-        {
-            ShowTab("CalibrationUserControl");
         }
     }
 }

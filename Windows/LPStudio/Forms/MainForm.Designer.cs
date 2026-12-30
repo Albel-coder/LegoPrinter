@@ -4,15 +4,8 @@ namespace LPStudio
 {
     partial class MainForm
     {
-        /// <summary>
-        /// Required constructor variable.
-        /// </summary>
         private System.ComponentModel.IContainer components = null;
 
-        /// <summary>
-        /// Release all used resources.
-        /// </summary>
-        /// <param name="disposing">true if the managed resource should be deleted; otherwise false.</param>
         protected override void Dispose(bool disposing)
         {
             if (disposing && (components != null))
@@ -22,12 +15,8 @@ namespace LPStudio
             base.Dispose(disposing);
         }
 
-        #region Код, автоматически созданный конструктором форм Windows
+        #region Component Designer generated code
 
-        /// <summary>
-        /// Required constructor support method - do not change 
-        /// requires this method using the code editor.
-        /// </summary>
         private void InitializeComponent()
         {
             System.ComponentModel.ComponentResourceManager resources = new System.ComponentModel.ComponentResourceManager(typeof(MainForm));
@@ -226,7 +215,6 @@ namespace LPStudio
             this.panelMenu.ResumeLayout(false);
             this.panelSelect.ResumeLayout(false);
             this.ResumeLayout(false);
-
         }
 
         #endregion
@@ -241,7 +229,6 @@ namespace LPStudio
         private System.Windows.Forms.Button buttonDevice;
         private System.Windows.Forms.Button exitButton;
         private System.Windows.Forms.Button restoreWindowButton;
-        private System.Windows.Forms.Button minimizeWindowButton;        
+        private System.Windows.Forms.Button minimizeWindowButton;
     }
 }
-

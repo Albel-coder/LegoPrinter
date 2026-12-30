@@ -2,9 +2,7 @@
 using System;
 using System.Diagnostics;
 using System.IO;
-using System.Linq;
 using System.Net.Http;
-using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading.Tasks;
@@ -17,8 +15,6 @@ namespace LPStudio.Services
         private const string DEFAULT_MANIFEST_URL = "https://github.com/{owner}/{repo}/releases/latest/download/update.json";
         private const string USER_AGENT = "LPStudio-Updater";
 
-        private readonly string _owner;
-        private readonly string _repo;
         private readonly string _manifestUrl;
         private readonly HttpClient _httpClient;
         private readonly string _currentPlatform;
@@ -29,10 +25,10 @@ namespace LPStudio.Services
 
         public GitHubUpdateService(string owner, string repo, string manifestUrl = null)
         {
-            _owner = owner ?? throw new ArgumentNullException(nameof(owner));
-            _repo = repo ?? throw new ArgumentNullException(nameof(repo));
-            _manifestUrl = manifestUrl ?? DEFAULT_MANIFEST_URL.Replace("{owner}", owner).Replace("{repo}", repo);
+            if (owner == null) throw new ArgumentNullException(nameof(owner));
+            if (repo == null) throw new ArgumentNullException(nameof(repo));
 
+            _manifestUrl = manifestUrl ?? DEFAULT_MANIFEST_URL.Replace("{owner}", owner).Replace("{repo}", repo);
             _currentPlatform = GetCurrentPlatform();
 
             _httpClient = new HttpClient();
@@ -45,15 +41,10 @@ namespace LPStudio.Services
             try
             {
                 if (!forceCheck && DateTime.Now - _lastCheckTime < _cacheDuration && _cachedUpdateInfo != null)
-                {
                     return _cachedUpdateInfo;
-                }
 
                 var manifest = await LoadUpdateManifestAsync();
-                if (manifest == null)
-                {
-                    return CreateNoUpdateInfo();
-                }
+                if (manifest == null) return CreateNoUpdateInfo();
 
                 if (!manifest.Platforms.TryGetValue(_currentPlatform, out var platformInfo))
                 {
@@ -61,12 +52,9 @@ namespace LPStudio.Services
                     return CreateNoUpdateInfo();
                 }
 
-                // Get the current version and build
                 var (currentVersion, currentBuild) = UpdateHelper.ParseVersionAndBuild(
-                    UpdateHelper.GetCurrentVersion()
-                );
+                    UpdateHelper.GetCurrentVersion());
 
-                // Check for an update
                 var checkResult = platformInfo.CheckForUpdate(currentVersion, currentBuild);
 
                 var updateInfo = new UpdateInfo
@@ -99,7 +87,6 @@ namespace LPStudio.Services
 
                 _cachedUpdateInfo = updateInfo;
                 _lastCheckTime = DateTime.Now;
-
                 return updateInfo;
             }
             catch (Exception ex)
@@ -123,22 +110,17 @@ namespace LPStudio.Services
             }
         }
 
-        private string GetCurrentPlatform()
+        private static string GetCurrentPlatform()
         {
-            if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
-                return "windows";
-            else if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux))
-                return "linux";
-            else if (RuntimeInformation.IsOSPlatform(OSPlatform.OSX))
-                return "macos";
-            else
-                return "unknown";
+            if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows)) return "windows";
+            if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux)) return "linux";
+            if (RuntimeInformation.IsOSPlatform(OSPlatform.OSX)) return "macos";
+            return "unknown";
         }
 
         private UpdateInfo CreateNoUpdateInfo()
         {
             var versionInfo = UpdateHelper.ParseVersionAndBuild(UpdateHelper.GetCurrentVersion());
-
             return new UpdateInfo
             {
                 IsAvailable = false,
@@ -153,12 +135,8 @@ namespace LPStudio.Services
 
         public void StartUpdateProcess(UpdateInfo updateInfo)
         {
-            if (updateInfo == null)
-                throw new ArgumentNullException(nameof(updateInfo));
-
-            if (!updateInfo.IsAvailable)
-                throw new InvalidOperationException("Update not available");
-
+            if (updateInfo == null) throw new ArgumentNullException(nameof(updateInfo));
+            if (!updateInfo.IsAvailable) throw new InvalidOperationException("Update not available");
             if (string.IsNullOrEmpty(updateInfo.DownloadUrl))
                 throw new InvalidOperationException("Download URL not specified");
 
@@ -166,67 +144,41 @@ namespace LPStudio.Services
             {
                 MessageBox.Show(
                     "The updater was not found. Please update the application manually.",
-                    "Update error",
-                    MessageBoxButtons.OK,
-                    MessageBoxIcon.Error);
+                    "Update error", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 return;
             }
 
             try
             {
-                Console.WriteLine($"=== Starting the update process ===");
-                Console.WriteLine($"Current PID: {Process.GetCurrentProcess().Id}");
-
-                // Get the current executable file and directory
                 var currentExe = Process.GetCurrentProcess().MainModule.FileName;
                 var currentDir = Path.GetDirectoryName(currentExe);
 
-                // Collect arguments with exact paths
                 var arguments = BuildUpdaterArguments(updateInfo, currentExe, currentDir);
-                Console.WriteLine($"Updater Arguments: {arguments}");
-
                 var updaterPath = UpdateHelper.GetUpdaterPath();
-                Console.WriteLine($"Path to Updater: {updaterPath}");
-                Console.WriteLine($"Exists: {File.Exists(updaterPath)}");
 
                 var process = UpdateHelper.StartProcess(updaterPath, arguments, false);
-
                 if (process == null)
-                {
-                    Console.WriteLine("Process.Start returned null!");
                     throw new Exception("Failed to start Updater process");
-                }
-
-                Console.WriteLine($"Updater running, PID: {process.Id}");
 
                 System.Threading.Thread.Sleep(1000);
 
                 if (process.HasExited)
-                {
-                    Console.WriteLine($"Updater exited with code: {process.ExitCode}");
                     throw new Exception($"Updater exited immediately after launch. Code: {process.ExitCode}");
-                }
-
-                Console.WriteLine("Updater has launched successfully, I'm closing the main application...");
 
                 Application.Exit();
             }
             catch (Exception ex)
             {
-                Console.WriteLine($"Error starting Updater: {ex.Message}");
                 MessageBox.Show(
                     $"Failed to start update process: {ex.Message}",
-                    "Error",
-                    MessageBoxButtons.OK,
-                    MessageBoxIcon.Error);
+                    "Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
         }
 
-        private string BuildUpdaterArguments(UpdateInfo updateInfo, string currentExe, string currentDir)
+        private static string BuildUpdaterArguments(UpdateInfo updateInfo, string currentExe, string currentDir)
         {
             var args = new StringBuilder();
 
-            // Required parameters
             args.Append($"--app-exe \"{currentExe}\" ");
             args.Append($"--app-dir \"{currentDir}\" ");
             args.Append($"--download-url \"{updateInfo.DownloadUrl}\" ");
@@ -242,12 +194,8 @@ namespace LPStudio.Services
 
             args.Append($"--wait-pid {Process.GetCurrentProcess().Id} ");
 
-            //if (updateInfo.Silent)
-            //    args.Append("--silent ");
-
             return args.ToString().Trim();
         }
-
 
         public async Task<string> DownloadUpdateAsync(UpdateInfo updateInfo, IProgress<double> progress = null)
         {
@@ -305,8 +253,7 @@ namespace LPStudio.Services
 
         public bool VerifyChecksum(string filePath, string expectedHash)
         {
-            if (string.IsNullOrEmpty(expectedHash))
-                return true;
+            if (string.IsNullOrEmpty(expectedHash)) return true;
 
             try
             {
@@ -319,10 +266,7 @@ namespace LPStudio.Services
                     return actualHash == cleanExpectedHash;
                 }
             }
-            catch
-            {
-                return false;
-            }
+            catch { return false; }
         }
     }
 }

@@ -166,7 +166,7 @@ namespace LPStudio
             // "Later" button
             _btnLater = new Button
             {
-                Text = "Напомнить позже",
+                Text = "Remind me later",
                 Location = new Point(180, 350),
                 Size = new Size(120, 35),
                 FlatStyle = FlatStyle.Flat
