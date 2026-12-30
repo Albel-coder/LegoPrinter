@@ -3,41 +3,30 @@
 ; Non-commercial use only
 
 #define MyAppName "LPStudio"
-#define MyAppVersion "1.0.2.2"
+#define MyAppVersion "2.0.0.0"
 #define MyAppPublisher "Albel-coder"
 #define MyAppURL "https://github.com/Albel-coder/LegoPrinter"
 #define MyAppExeName "LPStudio.exe"
 
 [Setup]
-; NOTE: The value of AppId uniquely identifies this application. Do not use the same AppId value in installers for other applications.
-; (To generate a new GUID, click Tools | Generate GUID inside the IDE.)
 AppId={{9371EFD9-4460-4461-BB46-598247F49AB8}
 AppName={#MyAppName}
 AppVersion={#MyAppVersion}
-;AppVerName={#MyAppName} {#MyAppVersion}
 AppPublisher={#MyAppPublisher}
 AppPublisherURL={#MyAppURL}
 AppSupportURL={#MyAppURL}
 AppUpdatesURL={#MyAppURL}
 DefaultDirName={autopf}\{#MyAppName}
 UninstallDisplayIcon={app}\{#MyAppExeName}
-; "ArchitecturesAllowed=x64compatible" specifies that Setup cannot run
-; on anything but x64 and Windows 11 on Arm.
 ArchitecturesAllowed=x64compatible
-; "ArchitecturesInstallIn64BitMode=x64compatible" requests that the
-; install be done in "64-bit mode" on x64 or Windows 11 on Arm,
-; meaning it should use the native 64-bit Program Files directory and
-; the 64-bit view of the registry.
 ArchitecturesInstallIn64BitMode=x64compatible
 DisableProgramGroupPage=yes
-; Remove the following line to run in administrative install mode (install for all users).
 PrivilegesRequired=lowest
 OutputDir=D:\aleksey\programming\C++\LegoPrinter\Build\Release
 OutputBaseFilename=LPStudioSetup
 SetupIconFile=D:\aleksey\programming\C++\LegoPrinter\Build\Release\MainLogo32x32.ico
 SolidCompression=yes
 WizardStyle=modern dark
-; Important for updating
 Uninstallable=yes
 CreateUninstallRegKey=yes
 
@@ -57,18 +46,30 @@ Name: "russian"; MessagesFile: "compiler:Languages\Russian.isl"
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
 [Files]
+; Основное приложение и конфиги
 Source: "D:\aleksey\programming\C++\LegoPrinter\Build\Release\LegoPrinter\{#MyAppExeName}"; DestDir: "{app}"; Flags: ignoreversion
-Source: "D:\aleksey\programming\C++\LegoPrinter\Build\Release\LegoPrinter\CommandLine.dll"; DestDir: "{app}"; Flags: ignoreversion
-Source: "D:\aleksey\programming\C++\LegoPrinter\Build\Release\LegoPrinter\LegoPrinter.Updater.deps.json"; DestDir: "{app}"; Flags: ignoreversion
-Source: "D:\aleksey\programming\C++\LegoPrinter\Build\Release\LegoPrinter\LegoPrinter.Updater.dll"; DestDir: "{app}"; Flags: ignoreversion
-Source: "D:\aleksey\programming\C++\LegoPrinter\Build\Release\LegoPrinter\LegoPrinter.Updater.exe"; DestDir: "{app}"; Flags: ignoreversion
-Source: "D:\aleksey\programming\C++\LegoPrinter\Build\Release\LegoPrinter\LegoPrinter.Updater.pdb"; DestDir: "{app}"; Flags: ignoreversion
-Source: "D:\aleksey\programming\C++\LegoPrinter\Build\Release\LegoPrinter\LegoPrinter.Updater.runtimeconfig.json"; DestDir: "{app}"; Flags: ignoreversion
+Source: "D:\aleksey\programming\C++\LegoPrinter\Build\Release\LegoPrinter\LPStudio.exe.config"; DestDir: "{app}"; Flags: ignoreversion
+Source: "D:\aleksey\programming\C++\LegoPrinter\Build\Release\LegoPrinter\Printer.cfg"; DestDir: "{app}"; Flags: ignoreversion
+
+; Ядро, компилятор и OpenCV
 Source: "D:\aleksey\programming\C++\LegoPrinter\Build\Release\LegoPrinter\LegoPrinterCore.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "D:\aleksey\programming\C++\LegoPrinter\Build\Release\LegoPrinter\MotionCompiler.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "D:\aleksey\programming\C++\LegoPrinter\Build\Release\LegoPrinter\opencv_world4150.dll"; DestDir: "{app}"; Flags: ignoreversion
+
+; Прошивка и скрипт для LEGO Hub
+Source: "D:\aleksey\programming\C++\LegoPrinter\Build\Release\LegoPrinter\firmware.blob"; DestDir: "{app}"; Flags: ignoreversion
+Source: "D:\aleksey\programming\C++\LegoPrinter\Build\Release\LegoPrinter\main.mpy"; DestDir: "{app}"; Flags: ignoreversion
+
+; Библиотеки .NET
+Source: "D:\aleksey\programming\C++\LegoPrinter\Build\Release\LegoPrinter\CommandLine.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "D:\aleksey\programming\C++\LegoPrinter\Build\Release\LegoPrinter\Newtonsoft.Json.dll"; DestDir: "{app}"; Flags: ignoreversion
-Source: "D:\aleksey\programming\C++\LegoPrinter\Build\Release\LegoPrinter\Newtonsoft.Json.xml"; DestDir: "{app}"; Flags: ignoreversion
 Source: "D:\aleksey\programming\C++\LegoPrinter\Build\Release\LegoPrinter\SharpCompress.dll"; DestDir: "{app}"; Flags: ignoreversion
-; NOTE: Don't use "Flags: ignoreversion" on any shared system files
+
+; Updater
+Source: "D:\aleksey\programming\C++\LegoPrinter\Build\Release\LegoPrinter\LegoPrinter.Updater.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "D:\aleksey\programming\C++\LegoPrinter\Build\Release\LegoPrinter\LegoPrinter.Updater.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "D:\aleksey\programming\C++\LegoPrinter\Build\Release\LegoPrinter\LegoPrinter.Updater.deps.json"; DestDir: "{app}"; Flags: ignoreversion
+Source: "D:\aleksey\programming\C++\LegoPrinter\Build\Release\LegoPrinter\LegoPrinter.Updater.runtimeconfig.json"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{autoprograms}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
@@ -76,4 +77,3 @@ Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: de
 
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChange(MyAppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent
-
