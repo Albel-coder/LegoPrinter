@@ -4,12 +4,12 @@ A comprehensive CNC software ecosystem for controlling a custom LEGO-based 2D pl
 
 ## Demo & Print Quality
 
-https://github.com
+<!-- Вставьте сюда ссылку, сгенерированную GitHub после перетаскивания .mp4 файла -->
 
 | Original Image | Generated Toolpath | Real LEGO Print Result |
 | :---: | :---: | :---: |
-| <img src="assets/rust_original.png" width="250" alt="Rust Original"> | <img src="assets/rust_contours.png" width="250" alt="Rust Contours"> | <img src="assets/rust_paper.jpg" width="250" alt="Rust Print"> |
-| <img src="assets/arch_original.png" width="250" alt="Arch Original"> | *Skeletonization Mode* | <img src="assets/arch_paper.jpg" width="250" alt="Arch Print"> |
+| <img src="assets/rust_original.png" width="250" alt="Rust Original"><br><sub>Original</sub> | <img src="assets/rust_contours.png" width="250" alt="Rust Contours"><br><sub>Contour Mode</sub> | <img src="assets/rust_paper.jpg" width="250" alt="Rust Print"><br><sub>LEGO Print</sub> |
+| <img src="assets/arch_original.png" width="250" alt="Arch Original"><br><sub>Original</sub> | <img src="assets/arch_contours.png" width="250" alt="Arch Contours"><br><sub>Skeletonization Mode</sub> | <img src="assets/arch_paper.jpg" width="250" alt="Arch Print"><br><sub>LEGO Print</sub> |
 
 
 ## Key Features (v2.0.0.0)
