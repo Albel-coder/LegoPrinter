@@ -11,45 +11,45 @@ public:
     struct Config {
         OrderMode order = OrderMode::Reading;
 
-        // Шаг заполнения (мм).
+        // Infill spacing (mm).
         double fillStepMm = 3.0;
 
-        // Минимальная длина сегмента заливки (мм) — микро-сегменты
-        // короче этого отбрасываются.
+        // Minimum length of an infill segment (mm) — micro-segments
+        // shorter than this are discarded.
         double fillMinLineMm = 0.001;
 
-        // --- Скелетизация ---
-        double skelResolutionMm = 0.0;     // 0 = авто (по толщине линии)
+        // Skeletonization
+        double skelResolutionMm = 0.0;     // 0 = auto (based on line thickness)
         double skelSimplifyMm = 0.05;
         int skelMaxRasterSide = 1024;
 
-        // Чистка скелета, в долях толщины линии (см. SkeletonConfig).
+        // Skeleton cleaning, in units of line thickness (see SkeletonConfig).
         double skelSpurRatio = 1.0;
         double skelJunctionMergeRatio = 1.0;
 
-        // Максимальная длина повторного прохода по уже нарисованному (мм).
-        // Больше → меньше подъёмов пера, но хуже качество (двойные линии).
-        // 0 = никогда не проходить повторно (всегда поднимать перо).
+        // Maximum length for retracing over an already drawn path (in mm).
+        // A higher value means fewer pen lifts, but lower quality (double lines).
+        // 0 = never retrace (always lift the pen).
         double skelMaxRetraceMm = 2.0;
 
-        // --- Классификация цвета ---
-        // Цветовые якоря.
+        // Color classification
+        // Color anchors.
         Color colorPerimeter{ 0,   0,   0 };
         Color colorSkeleton{ 255, 0,   0 };
         Color colorFill{ 0,   0,   255 };
 
-        // Допуск до якоря (евклидово расстояние в RGB, 0..441).
-        // Больше → «прощает» антиалиасинг и JPEG-шум.
-        // Если ни один якорь не в пределах допуска — включается
-        // классификация по тону (доминирующему каналу).
+        // Tolerance for anchor matching (Euclidean distance in RGB space, 0–441).
+        // A higher value makes the matching more forgiving of anti-aliasing and JPEG noise.
+        // If no anchor falls within this tolerance, the system falls back
+        // to classification based on hue (the dominant color channel).
         int colorTolerance = 80;
 
-        // Минимальная «насыщенность» (max-min канала), чтобы считать
-        // цвет цветным. Ниже порога → серый/чёрный → Perimeter.
+        // Minimum saturation (max–min of the channels) required to consider
+        // a color to be a color. Below this threshold > gray/black > Perimeter.
         int colorMinChroma = 30;
 
-        // Отладка: печатать в stderr цвет и выбранный режим
-        // для каждого корневого контура.
+        // Debugging: print the color and selected mode to stderr
+        // for each root contour.
         bool debugLogColor = false;
     };
 

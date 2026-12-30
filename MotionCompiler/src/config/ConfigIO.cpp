@@ -12,61 +12,89 @@
 
 namespace {
 
-    // ---------------------------------------------------------------- strings
-
+    // strings
     std::string trim(const std::string& s) {
         size_t a = 0, b = s.size();
-        while (a < b && std::isspace(static_cast<unsigned char>(s[a]))) ++a;
-        while (b > a && std::isspace(static_cast<unsigned char>(s[b - 1]))) --b;
+        while (a < b && std::isspace(static_cast<unsigned char>(s[a]))) {
+            ++a;
+        }
+        while (b > a && std::isspace(static_cast<unsigned char>(s[b - 1]))) {
+            --b;
+        }
         return s.substr(a, b - a);
     }
 
     std::string toLower(std::string s) {
         std::transform(s.begin(), s.end(), s.begin(),
-            [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+            [](unsigned char c) { 
+                return static_cast<char>(std::tolower(c)); 
+        });
         return s;
     }
 
-    // ---------------------------------------------------------------- parsing
+    // parsing
 
     bool parseBool(const std::string& s, bool& out) {
         const std::string v = toLower(trim(s));
-        if (v == "true" || v == "1" || v == "yes") { out = true; return true; }
-        if (v == "false" || v == "0" || v == "no") { out = false; return true; }
+        if (v == "true" || v == "1" || v == "yes") { 
+            out = true; 
+            return true; 
+        }
+        if (v == "false" || v == "0" || v == "no") { 
+            out = false; 
+            return true; 
+        }
         return false;
     }
 
     bool parseInt(const std::string& s, int& out) {
         const std::string v = trim(s);
-        if (v.empty()) return false;
+        if (v.empty()) {
+            return false;
+        }
         try {
             size_t pos = 0;
             int val = std::stoi(v, &pos);
-            if (pos != v.size()) return false;
+            if (pos != v.size()) {
+                return false;
+            }
             out = val;
             return true;
         }
-        catch (...) { return false; }
+        catch (...) { 
+            return false; 
+        }
     }
 
     bool parseDouble(const std::string& s, double& out) {
         const std::string v = trim(s);
-        if (v.empty()) return false;
+        if (v.empty()) {
+            return false;
+        }
         try {
             size_t pos = 0;
             double val = std::stod(v, &pos);
-            if (pos != v.size()) return false;
+            if (pos != v.size()) {
+                return false;
+            }
             out = val;
             return true;
         }
-        catch (...) { return false; }
+        catch (...) { 
+            return false; 
+        }
     }
 
     bool parseOptionalDouble(const std::string& s, std::optional<double>& out) {
         const std::string v = toLower(trim(s));
-        if (v.empty() || v == "none") { out = std::nullopt; return true; }
+        if (v.empty() || v == "none") { 
+            out = std::nullopt; 
+            return true; 
+        }
         double d = 0.0;
-        if (!parseDouble(v, d)) return false;
+        if (!parseDouble(v, d)) {
+            return false;
+        }
         out = d;
         return true;
     }
@@ -82,16 +110,22 @@ namespace {
             token = trim(token);
             if (!token.empty()) {
                 int n = 0;
-                if (!parseInt(token, n)) return false;
+                if (!parseInt(token, n)) {
+                    return false;
+                }
                 parts.push_back(n);
             }
-            if (comma == std::string::npos) break;
+            if (comma == std::string::npos) {
+                break;
+            }
             start = comma + 1;
         }
-        if (parts.size() != 3) return false;
+        if (parts.size() != 3) {
+            return false;
+        }
         auto clampByte = [](int v) -> unsigned char {
             return static_cast<unsigned char>(std::clamp(v, 0, 255));
-            };
+        };
         out.r = clampByte(parts[0]);
         out.g = clampByte(parts[1]);
         out.b = clampByte(parts[2]);
@@ -100,21 +134,39 @@ namespace {
 
     bool parseColorMode(const std::string& s, ImageProcessor::ColorMode& out) {
         const std::string v = toLower(trim(s));
-        if (v == "red") { out = ImageProcessor::ColorMode::Red;   return true; }
-        if (v == "black") { out = ImageProcessor::ColorMode::Black; return true; }
-        if (v == "dark") { out = ImageProcessor::ColorMode::Dark;  return true; }
-        if (v == "multi") { out = ImageProcessor::ColorMode::Multi; return true; }
+        if (v == "red") { 
+            out = ImageProcessor::ColorMode::Red;   
+            return true; 
+        }
+        if (v == "black") { 
+            out = ImageProcessor::ColorMode::Black; 
+            return true; 
+        }
+        if (v == "dark") { 
+            out = ImageProcessor::ColorMode::Dark;  
+            return true; 
+        }
+        if (v == "multi") { 
+            out = ImageProcessor::ColorMode::Multi; 
+            return true; 
+        }
         return false;
     }
 
     bool parseOrderMode(const std::string& s, ContourOrganizer::OrderMode& out) {
         const std::string v = toLower(trim(s));
-        if (v == "reading") { out = ContourOrganizer::OrderMode::Reading; return true; }
-        if (v == "nearest") { out = ContourOrganizer::OrderMode::Nearest; return true; }
+        if (v == "reading") { 
+            out = ContourOrganizer::OrderMode::Reading; 
+            return true; 
+        }
+        if (v == "nearest") { 
+            out = ContourOrganizer::OrderMode::Nearest; 
+            return true; 
+        }
         return false;
     }
 
-    // ------------------------------------------------------------- formatting
+    // formatting
 
     std::string formatDouble(double v) {
         // Shortest round-trip representation (C++17).
@@ -128,12 +180,18 @@ namespace {
         return buf;
     }
 
-    std::string formatInt(int v) { return std::to_string(v); }
+    std::string formatInt(int v) { 
+        return std::to_string(v); 
+    }
 
-    std::string formatBool(bool v) { return v ? "true" : "false"; }
+    std::string formatBool(bool v) { 
+        return v ? "true" : "false"; 
+    }
 
     std::string formatOptionalDouble(const std::optional<double>& v) {
-        if (!v) return "none";
+        if (!v) {
+            return "none";
+        }
         return formatDouble(*v);
     }
 
@@ -145,30 +203,37 @@ namespace {
 
     std::string formatColorMode(ImageProcessor::ColorMode m) {
         switch (m) {
-        case ImageProcessor::ColorMode::Red:   return "red";
-        case ImageProcessor::ColorMode::Black: return "black";
-        case ImageProcessor::ColorMode::Dark:  return "dark";
-        case ImageProcessor::ColorMode::Multi: return "multi";
+            case ImageProcessor::ColorMode::Red:   
+                return "red";
+            case ImageProcessor::ColorMode::Black: 
+                return "black";
+            case ImageProcessor::ColorMode::Dark:  
+                return "dark";
+            case ImageProcessor::ColorMode::Multi: 
+                return "multi";
         }
         return "multi";
     }
 
     std::string formatOrderMode(ContourOrganizer::OrderMode m) {
         switch (m) {
-        case ContourOrganizer::OrderMode::Reading: return "reading";
-        case ContourOrganizer::OrderMode::Nearest: return "nearest";
+            case ContourOrganizer::OrderMode::Reading: 
+                return "reading";
+            case ContourOrganizer::OrderMode::Nearest: 
+                return "nearest";
         }
         return "reading";
     }
 
-    // ------------------------------------------------------------- value map
-
+    // value map
     // section -> (key -> raw value), both lowercased.
     using ValueMap = std::map<std::string, std::map<std::string, std::string>>;
 
     bool parseFile(const std::string& path, ValueMap& values) {
         std::ifstream file(path);
-        if (!file.is_open()) return false;
+        if (!file.is_open()) {
+            return false;
+        }
 
         std::string currentSection;
         std::string line;
@@ -186,17 +251,25 @@ namespace {
             firstLine = false;
 
             line = trim(line);
-            if (line.empty()) continue;
-            if (line[0] == '#' || line[0] == ';') continue;
+            if (line.empty()) {
+                continue;
+            }
+            if (line[0] == '#' || line[0] == ';') {
+                continue;
+            }
 
             if (line.front() == '[' && line.back() == ']') {
                 currentSection = toLower(trim(line.substr(1, line.size() - 2)));
                 continue;
             }
-            if (currentSection.empty()) continue;  // key outside a section
+            if (currentSection.empty()) {
+                continue;  // key outside a section
+            }
 
             const size_t eq = line.find('=');
-            if (eq == std::string::npos) continue;
+            if (eq == std::string::npos) {
+                continue;
+            }
 
             std::string key = toLower(trim(line.substr(0, eq)));
             std::string value = trim(line.substr(eq + 1));
@@ -213,35 +286,62 @@ namespace {
 
         const std::string* get(const std::string& section, const std::string& key) const {
             auto sit = values.find(section);
-            if (sit == values.end()) return nullptr;
+            if (sit == values.end()) {
+                return nullptr;
+            }
             auto kit = sit->second.find(key);
-            if (kit == sit->second.end()) return nullptr;
+            if (kit == sit->second.end()) {
+                return nullptr;
+            }
             return &kit->second;
         }
 
         void boolValue(const std::string& s, const std::string& k, bool& out) {
-            if (auto v = get(s, k)) { if (!parseBool(*v, out)) ok = false; }
+            if (auto v = get(s, k)) { 
+                if (!parseBool(*v, out)) 
+                    ok = false; 
+            }
         }
         void intValue(const std::string& s, const std::string& k, int& out) {
-            if (auto v = get(s, k)) { if (!parseInt(*v, out)) ok = false; }
+            if (auto v = get(s, k)) { 
+                if (!parseInt(*v, out)) 
+                    ok = false; 
+            }
         }
         void doubleValue(const std::string& s, const std::string& k, double& out) {
-            if (auto v = get(s, k)) { if (!parseDouble(*v, out)) ok = false; }
+            if (auto v = get(s, k)) { 
+                if (!parseDouble(*v, out)) 
+                    ok = false; 
+            }
         }
         void optionalDouble(const std::string& s, const std::string& k, std::optional<double>& out) {
-            if (auto v = get(s, k)) { if (!parseOptionalDouble(*v, out)) ok = false; }
+            if (auto v = get(s, k)) { 
+                if (!parseOptionalDouble(*v, out)) 
+                    ok = false; 
+            }
         }
         void stringValue(const std::string& s, const std::string& k, std::string& out) {
-            if (auto v = get(s, k)) { out = *v; }
+            if (auto v = get(s, k)) { 
+                out = *v; 
+            }
         }
         void colorValue(const std::string& s, const std::string& k, Color& out) {
-            if (auto v = get(s, k)) { if (!parseColor(*v, out)) ok = false; }
+            if (auto v = get(s, k)) { 
+                if (!parseColor(*v, out))
+                    ok = false; 
+            }
         }
         void colorMode(const std::string& s, const std::string& k, ImageProcessor::ColorMode& out) {
-            if (auto v = get(s, k)) { if (!parseColorMode(*v, out)) ok = false; }
+            if (auto v = get(s, k)) { 
+                if (!parseColorMode(*v, out)) 
+                    ok = false; 
+            }
         }
         void orderMode(const std::string& s, const std::string& k, ContourOrganizer::OrderMode& out) {
-            if (auto v = get(s, k)) { if (!parseOrderMode(*v, out)) ok = false; }
+            if (auto v = get(s, k)) { 
+                if (!parseOrderMode(*v, out)) 
+                    ok = false; 
+            }
         }
     };
 
@@ -249,7 +349,9 @@ namespace {
 
 bool ConfigIO::load(const std::string& path, MotionCompiler::Config& config) {
     ValueMap values;
-    if (!parseFile(path, values)) return false;
+    if (!parseFile(path, values)) {
+        return false;
+    }
 
     Applier a{ values };
 
@@ -322,14 +424,17 @@ bool ConfigIO::load(const std::string& path, MotionCompiler::Config& config) {
 
 bool ConfigIO::save(const std::string& path, const MotionCompiler::Config& config) {
     std::ofstream file(path, std::ios::out | std::ios::trunc);
-    if (!file.is_open()) return false;
+    if (!file.is_open()) {
+        return false;
+    }
 
     auto section = [&](const char* name) {
         file << "\n[" << name << "]\n";
-        };
+    };
+
     auto kv = [&](const char* k, const std::string& v) {
         file << k << " = " << v << "\n";
-        };
+    };
 
     // [image_processor]
     section("image_processor");

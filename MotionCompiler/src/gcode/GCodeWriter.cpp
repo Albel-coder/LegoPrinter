@@ -53,7 +53,9 @@ namespace {
             }
         }
 
-        bool isDown() const { return state_ == State::Down; }
+        bool isDown() const {
+            return state_ == State::Down; 
+        }
 
     private:
         enum class State { Unknown, Up, Down };
@@ -110,8 +112,8 @@ bool GCodeWriter::write(const ImageProfile& strokes,
         const auto& contour = strokes.contours[k];
         const auto& P = contour.points;
 
-        // ƒл€ замкнутого в P уже лежит замыкающа€ точка (== P.front()).
-        // ”читываем это только в комментарии.
+        // For a closed path P, the closing point is already present (== P.front()).
+        // We note this only in a comment.
         const size_t nPts = P.empty()
             ? 0
             : (contour.closed ? P.size() - 1 : P.size());
@@ -120,7 +122,9 @@ bool GCodeWriter::write(const ImageProfile& strokes,
             + std::to_string(nPts) + " points"
             + (contour.closed ? ", closed" : ", open") + ")");
 
-        if (P.empty()) continue;
+        if (P.empty()) {
+            continue;
+        }
 
         const double sx = P.front().x;
         const double sy = P.front().y;
@@ -139,9 +143,9 @@ bool GCodeWriter::write(const ImageProfile& strokes,
             pen.down();
         }
 
-        // –исуем все точки начина€ с индекса 1.
-        // ƒл€ замкнутого контура последн€€ точка == первой Ч это и есть
-        // визуальное замыкание. ƒл€ открытого Ч просто последн€€ точка.
+        // Draw all points starting from index 1.
+        // For a closed contour, the last point is the same as the first Ч this creates
+        // the visual closure. For an open contour, it is simply the last point.
         for (size_t i = 1; i < P.size(); ++i) {
             std::string line = "G1 X" + fmtCoord(P[i].x) + " Y" + fmtCoord(P[i].y)
                 + " F" + fmtNum(config.feedDraw);
@@ -158,10 +162,14 @@ bool GCodeWriter::write(const ImageProfile& strokes,
     out.push_back("M2");
 
     const ZVerification verify = verifyZ(out, config.zUpAngle, config.zDownAngle);
-    if (!verify.errors.empty()) return false;
+    if (!verify.errors.empty()) {
+        return false;
+    }
 
     std::ofstream file(filename, std::ios::out | std::ios::trunc);
-    if (!file.is_open()) return false;
+    if (!file.is_open()) {
+        return false;
+    }
     for (const auto& line : out) {
         file << line << '\n';
     }
@@ -187,23 +195,40 @@ GCodeWriter::ZVerification GCodeWriter::verifyZ(
 
         std::istringstream iss(s);
         std::string cmd;
-        if (!(iss >> cmd)) continue;
-        if (cmd != "G0" && cmd != "G1") continue;
+        if (!(iss >> cmd)) {
+            continue;
+        }
+        if (cmd != "G0" && cmd != "G1") {
+            continue;
+        }
 
         bool hasX = false, hasY = false, hasZ = false;
         double zVal = 0.0;
 
         std::string tok;
         while (iss >> tok) {
-            if (tok.size() < 2) continue;
-            if (!std::isalpha(static_cast<unsigned char>(tok[0]))) continue;
+            if (tok.size() < 2) {
+                continue;
+            }
+            if (!std::isalpha(static_cast<unsigned char>(tok[0]))) {
+                continue;
+            }
             const char axis = tok[0];
             double value = 0.0;
             try { value = std::stod(tok.substr(1)); }
-            catch (...) { continue; }
-            if (axis == 'X') hasX = true;
-            else if (axis == 'Y') hasY = true;
-            else if (axis == 'Z') { hasZ = true; zVal = value; }
+            catch (...) { 
+                continue; 
+            }
+            if (axis == 'X') {
+                hasX = true;
+            }
+            else if (axis == 'Y') {
+                hasY = true;
+            }
+            else if (axis == 'Z') { 
+                hasZ = true; 
+                zVal = value; 
+            }
         }
 
         const bool hasXY = hasX || hasY;
@@ -215,8 +240,12 @@ GCodeWriter::ZVerification GCodeWriter::verifyZ(
             }
 
             int newState;
-            if (std::abs(zVal - zUpAngle) < 1e-9) newState = 0;
-            else if (std::abs(zVal - zDownAngle) < 1e-9) newState = 1;
+            if (std::abs(zVal - zUpAngle) < 1e-9) {
+                newState = 0;
+            }
+            else if (std::abs(zVal - zDownAngle) < 1e-9) {
+                newState = 1;
+            }
             else {
                 result.errors.push_back(lineNo + ": unknown Z" + fmtNum(zVal));
                 continue;
@@ -226,14 +255,20 @@ GCodeWriter::ZVerification GCodeWriter::verifyZ(
                 result.errors.push_back(lineNo + ": repeated Z command");
             }
 
-            if (newState == 0) ++result.ups;
-            else ++result.downs;
+            if (newState == 0) {
+                ++result.ups;
+            }
+            else {
+                ++result.downs;
+            }
             zState = newState;
         }
         else if (hasXY) {
             if (cmd == "G1") {
                 ++result.g1;
-                if (zState != 1) result.errors.push_back(lineNo + ": G1 with pen up");
+                if (zState != 1) {
+                    result.errors.push_back(lineNo + ": G1 with pen up");
+                }
             }
             else if (zState != 0) {
                 result.errors.push_back(lineNo + ": G0 with pen down");

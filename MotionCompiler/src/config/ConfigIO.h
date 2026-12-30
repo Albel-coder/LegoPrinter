@@ -18,7 +18,7 @@
 // Values:
 //   bool       -> true | false | yes | no | 1 | 0
 //   int/double -> number (locale-independent)
-//   enum       -> lowercase name without prefix (e.g. "multi", "reading")
+//   enum       -> lowercase name without prefix (e.g. multi, reading)
 //   color      -> "r, g, b" with values 0..255
 //   optional   -> number, or "none" / empty for std::nullopt
 //   string     -> raw text, trimmed on both ends

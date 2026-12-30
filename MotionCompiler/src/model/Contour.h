@@ -1,4 +1,4 @@
-#pragma once
+п»ї#pragma once
 
 #include "Point.h"
 #include <vector>
@@ -10,23 +10,23 @@ struct Color {
 };
 
 struct Contour {
-    // Итоговые точки для рисования (мм, после RDP).
-    // Для замкнутых контуров замыкающая точка НЕ дублируется здесь —
-    // это делает ContourOrganizer::planStrokes.
+    // Final points for drawing (mm, after RDP).
+    // For closed contours, the closing point is NOT duplicated here вЂ”
+    // that is handled by ContourOrganizer::planStrokes.
     std::vector<Point> points;
 
-    // Сырые точки сразу после extractContours (до RDP), мм.
+    // Raw points immediately after extractContours (before RDP), mm.
     std::vector<Point> sourcePoints;
 
-    // Площадь полигона по sourcePoints, мм^2.
+    // Area of вЂ‹вЂ‹the polygon defined by sourcePoints, in mm * mm.
     double area = 0.0;
 
-    // Индекс родителя в ImageProfile или -1 для внешнего контура.
+    // Index of the parent in ImageProfile, or -1 for an outer contour.
     int parent = -1;
 
     bool closed = true;
 
-    // Средний цвет «рисунка» внутри контура (RGB).
-    // Заполняется ImageProcessor::extractContours.
+    // Average color of the pattern inside the contour (RGB).
+    // Populated by ImageProcessor::extractContours.
     Color color;
 };

@@ -19,10 +19,18 @@ namespace {
     Bounds computeBounds(const std::vector<Point>& pts) {
         Bounds b{ pts[0].x, pts[0].x, pts[0].y, pts[0].y };
         for (const auto& p : pts) {
-            if (p.x < b.minX) b.minX = p.x;
-            if (p.x > b.maxX) b.maxX = p.x;
-            if (p.y < b.minY) b.minY = p.y;
-            if (p.y > b.maxY) b.maxY = p.y;
+            if (p.x < b.minX) {
+                b.minX = p.x;
+            }
+            if (p.x > b.maxX) {
+                b.maxX = p.x;
+            }
+            if (p.y < b.minY) {
+                b.minY = p.y;
+            }
+            if (p.y > b.maxY) {
+                b.maxY = p.y;
+            }
         }
         return b;
     }
@@ -56,18 +64,20 @@ std::vector<size_t> ContourOrganizer::readingOrder(
     const double sign = flipY ? -1.0 : 1.0;
 
     for (size_t i = 0; i < n; ++i) {
-        if (profile.contours[i].parent >= 0) continue;
+        if (profile.contours[i].parent >= 0) {
+            continue;
+        }
         const auto& pts = profile.contours[i].sourcePoints.empty()
             ? profile.contours[i].points
             : profile.contours[i].sourcePoints;
-        if (pts.empty()) continue;
+        if (pts.empty()) {
+            continue;
+        }
         const Bounds b = computeBounds(pts);
         info[i] = { sign * (b.minY + b.maxY) / 2.0, b.maxY - b.minY, b.minX };
         outers.push_back(i);
     }
 
-    // Точки и надстрочные значки («i», «ё», «й», «!», «?») не должны
-    // образовывать свою «строку»: человек ставит их сразу после буквы.
     std::unordered_map<size_t, std::vector<size_t>> marks;
     if (!outers.empty()) {
         std::unordered_map<size_t, Bounds> box;
@@ -82,7 +92,7 @@ std::vector<size_t> ContourOrganizer::readingOrder(
 
         auto isMark = [&](size_t i) {
             return std::max(box[i].maxX - box[i].minX, box[i].maxY - box[i].minY) < markSize;
-            };
+        };
 
         std::vector<size_t> letters;
         for (size_t i : outers) {
@@ -92,22 +102,32 @@ std::vector<size_t> ContourOrganizer::readingOrder(
                 const double slack = 0.25 * (box[i].maxX - box[i].minX);
                 double bestGap = std::numeric_limits<double>::infinity();
                 for (size_t j : outers) {
-                    if (isMark(j)) continue;
-                    if (cx < box[j].minX - slack || cx > box[j].maxX + slack) continue;
+                    if (isMark(j)) {
+                        continue;
+                    }
+                    if (cx < box[j].minX - slack || cx > box[j].maxX + slack) {
+                        continue;
+                    }
                     const double gap = std::max({ 0.0,
                         box[i].minY - box[j].maxY, box[j].minY - box[i].maxY });
-                    if (gap <= 0.35 * info[j].h && gap < bestGap) { bestGap = gap; base = j; }
+                    if (gap <= 0.35 * info[j].h && gap < bestGap) { 
+                        bestGap = gap; base = j; 
+                    }
                 }
             }
-            if (base < n) marks[base].push_back(i);
-            else letters.push_back(i);
+            if (base < n) {
+                marks[base].push_back(i);
+            }
+            else {
+                letters.push_back(i);
+            }
         }
         outers = std::move(letters);
     }
 
     std::sort(outers.begin(), outers.end(), [&](size_t a, size_t b) {
         return info[a].cy < info[b].cy;
-        });
+    });
 
     std::vector<std::vector<size_t>> rows;
     for (size_t i : outers) {
@@ -115,34 +135,36 @@ std::vector<size_t> ContourOrganizer::readingOrder(
         for (auto& row : rows) {
             const auto& ri = info[row[0]];
             const bool sameLine = std::abs(ri.cy - info[i].cy) < 0.6 * std::max(info[i].h, ri.h);
-            // Запятые лежат низко: сравниваем не только с первым элементом
-            // строки, но и ищем пересечение по высоте с любой буквой.
+            // Commas sit low: we compare them not only against the first element
+            // of the string, but also check for vertical overlap with any letter.
             const bool overlaps = std::any_of(row.begin(), row.end(), [&](size_t j) {
                 const double overlap = 0.5 * (info[j].h + info[i].h)
                     - std::abs(info[j].cy - info[i].cy);
                 return overlap > 0.25 * std::min(info[i].h, info[j].h);
-                });
+            });
             if (sameLine || overlaps) {
                 row.push_back(i);
                 placed = true;
                 break;
             }
         }
-        if (!placed) rows.push_back({ i });
+        if (!placed) {
+            rows.push_back({ i });
+        }
     }
 
     std::vector<size_t> order;
     for (auto& row : rows) {
         std::sort(row.begin(), row.end(), [&](size_t a, size_t b) {
             return info[a].x < info[b].x;
-            });
+        });
         for (size_t i : row) {
             std::vector<size_t> group{ i };
             auto own = marks.find(i);
             if (own != marks.end()) {
                 std::sort(own->second.begin(), own->second.end(), [&](size_t a, size_t b) {
                     return info[a].x < info[b].x;
-                    });
+                });
                 group.insert(group.end(), own->second.begin(), own->second.end());
             }
 
@@ -150,12 +172,14 @@ std::vector<size_t> ContourOrganizer::readingOrder(
                 order.push_back(g);
 
                 auto it = children.find(g);
-                if (it == children.end()) continue;
+                if (it == children.end()) {
+                    continue;
+                }
 
                 auto kids = it->second;
                 std::sort(kids.begin(), kids.end(), [&](size_t a, size_t b) {
                     return profile.contours[a].area > profile.contours[b].area;
-                    });
+                });
                 order.insert(order.end(), kids.begin(), kids.end());
             }
         }
@@ -164,62 +188,75 @@ std::vector<size_t> ContourOrganizer::readingOrder(
     return order;
 }
 
-// ---------------------------------------------------------------------------
-//  Классификация цвета: 3 стадии
-// ---------------------------------------------------------------------------
+// Color classification: 3 stages
 ContourOrganizer::Mode ContourOrganizer::modeFor(const Color& c) const {
     auto d2 = [](const Color& a, const Color& b) -> int {
         const int dr = int(a.r) - int(b.r);
         const int dg = int(a.g) - int(b.g);
         const int db = int(a.b) - int(b.b);
         return dr * dr + dg * dg + db * db;
-        };
+    };
 
     const int dPerim = d2(c, config.colorPerimeter);
     const int dSkel = d2(c, config.colorSkeleton);
     const int dFill = d2(c, config.colorFill);
 
-    // 1) Строгое попадание в якорь в пределах допуска.
+    // Precise hit on the anchor, within the tolerance range.
     const int tol2 = config.colorTolerance * config.colorTolerance;
-    if (dSkel <= tol2 && dSkel <= dPerim && dSkel <= dFill) return Mode::Skeleton;
-    if (dFill <= tol2 && dFill <= dPerim && dFill <= dSkel) return Mode::Fill;
-    if (dPerim <= tol2 && dPerim <= dSkel && dPerim <= dFill) return Mode::Perimeter;
+    if (dSkel <= tol2 && dSkel <= dPerim && dSkel <= dFill) {
+        return Mode::Skeleton;
+    }
+    if (dFill <= tol2 && dFill <= dPerim && dFill <= dSkel) {
+        return Mode::Fill;
+    }
+    if (dPerim <= tol2 && dPerim <= dSkel && dPerim <= dFill) {
+        return Mode::Perimeter;
+    }
 
-    // 2) Классификация по тону — устойчиво к антиалиасингу и JPEG-шуму.
+    // Classification by tone — robust against anti-aliasing and JPEG noise.
     const int maxC = std::max({ (int)c.r, (int)c.g, (int)c.b });
     const int minC = std::min({ (int)c.r, (int)c.g, (int)c.b });
     const int chroma = maxC - minC;
 
     if (chroma < config.colorMinChroma) {
-        // Серый / чёрный.
+        // Gray / black.
         return Mode::Perimeter;
     }
 
     if (c.r == maxC && c.r >= c.g && c.r >= c.b) {
-        // Красный доминирует → скелет.
+        // Red dominates > skeleton.
         return Mode::Skeleton;
     }
     if (c.b == maxC && c.b >= c.r && c.b >= c.g) {
-        // Синий доминирует → заливка.
+        // Blue dominates > fill.
         return Mode::Fill;
     }
 
-    // 3) Резерв: ближайший якорь.
-    if (dSkel <= dPerim && dSkel <= dFill) return Mode::Skeleton;
-    if (dFill <= dPerim && dFill <= dSkel) return Mode::Fill;
+    // Резерв: ближайший якорь.
+    if (dSkel <= dPerim && dSkel <= dFill) {
+        return Mode::Skeleton;
+    }
+    if (dFill <= dPerim && dFill <= dSkel) {
+        return Mode::Fill;
+    }
     return Mode::Perimeter;
 }
 
 void ContourOrganizer::emitClosed(ImageProfile& result,
     const std::vector<Point>& ring,
     Point& pos) const {
-    if (ring.empty()) return;
+    if (ring.empty()) {
+        return;
+    }
 
     size_t best = 0;
     double bestD = std::numeric_limits<double>::infinity();
     for (size_t i = 0; i < ring.size(); ++i) {
         const double d = dist2(ring[i], pos);
-        if (d < bestD) { bestD = d; best = i; }
+        if (d < bestD) { 
+            bestD = d; 
+            best = i; 
+        }
     }
 
     Contour stroke;
@@ -237,7 +274,9 @@ void ContourOrganizer::emitClosed(ImageProfile& result,
 void ContourOrganizer::emitOpen(ImageProfile& result,
     std::vector<Point> pts,
     Point& pos) const {
-    if (pts.size() < 2) return;
+    if (pts.size() < 2) {
+        return;
+    }
 
     if (dist2(pts.back(), pos) < dist2(pts.front(), pos)) {
         std::reverse(pts.begin(), pts.end());
@@ -251,10 +290,8 @@ void ContourOrganizer::emitOpen(ImageProfile& result,
     result.contours.push_back(std::move(stroke));
 }
 
-// ---------------------------------------------------------------------------
-//  Скелет: граф -> маршрут пера. Направление и порядок штрихов задаёт
-//  StrokeRouter, поэтому здесь они не переворачиваются (без emitOpen).
-// ---------------------------------------------------------------------------
+//  Skeleton: graph -> pen path. The direction and order of the strokes are
+//  determined by StrokeRouter, so they are not reversed here (no emitOpen).
 void ContourOrganizer::emitSkeleton(ImageProfile& result,
     const std::vector<std::vector<Point>>& rings,
     bool flipY,
@@ -280,15 +317,15 @@ void ContourOrganizer::emitSkeleton(ImageProfile& result,
     }
 }
 
-// ---------------------------------------------------------------------------
-//  Заливка
-// ---------------------------------------------------------------------------
+// Fill
 std::vector<std::vector<Point>> ContourOrganizer::generateFillLines(
     const std::vector<std::vector<Point>>& rings,
     double stepMm) const {
 
     std::vector<std::vector<Point>> lines;
-    if (stepMm <= 1e-6) return lines;
+    if (stepMm <= 1e-6) {
+        return lines;
+    }
 
     struct Edge { double x0, y0, x1, y1; };
     std::vector<Edge> edges;
@@ -296,19 +333,29 @@ std::vector<std::vector<Point>> ContourOrganizer::generateFillLines(
     double yMax = -std::numeric_limits<double>::infinity();
 
     for (const auto& ring : rings) {
-        if (ring.size() < 3) continue;
+        if (ring.size() < 3) {
+            continue;
+        }
         for (size_t i = 0; i < ring.size(); ++i) {
             const Point& a = ring[i];
             const Point& b = ring[(i + 1) % ring.size()];
             yMin = std::min({ yMin, a.y, b.y });
             yMax = std::max({ yMax, a.y, b.y });
-            if (std::abs(a.y - b.y) < 1e-9) continue;
-            if (a.y < b.y) edges.push_back({ a.x, a.y, b.x, b.y });
-            else           edges.push_back({ b.x, b.y, a.x, a.y });
+            if (std::abs(a.y - b.y) < 1e-9) {
+                continue;
+            }
+            if (a.y < b.y) {
+                edges.push_back({ a.x, a.y, b.x, b.y });
+            }
+            else {
+                edges.push_back({ b.x, b.y, a.x, a.y });
+            }
         }
     }
 
-    if (edges.empty() || (yMax - yMin) < stepMm) return lines;
+    if (edges.empty() || (yMax - yMin) < stepMm) {
+        return lines;
+    }
 
     for (double y = yMin + stepMm * 0.5; y < yMax; y += stepMm) {
         std::vector<double> xs;
@@ -322,7 +369,9 @@ std::vector<std::vector<Point>> ContourOrganizer::generateFillLines(
         for (size_t i = 0; i + 1 < xs.size(); i += 2) {
             const double x0 = xs[i];
             const double x1 = xs[i + 1];
-            if (x1 - x0 < config.fillMinLineMm) continue;
+            if (x1 - x0 < config.fillMinLineMm) {
+                continue;
+            }
             lines.push_back({ { x0, y }, { x1, y } });
         }
     }
@@ -330,14 +379,14 @@ std::vector<std::vector<Point>> ContourOrganizer::generateFillLines(
     return lines;
 }
 
-// ---------------------------------------------------------------------------
-//  Главный конвейер
-// ---------------------------------------------------------------------------
+// Main assembly line
 ImageProfile ContourOrganizer::planStrokes(
     const ImageProfile& profile, bool flipY) const {
 
     ImageProfile result;
-    if (profile.contours.empty()) return result;
+    if (profile.contours.empty()) {
+        return result;
+    }
 
     std::unordered_map<size_t, std::vector<size_t>> children;
     for (size_t j = 0; j < profile.contours.size(); ++j) {
@@ -366,7 +415,10 @@ ImageProfile ContourOrganizer::planStrokes(
                 const auto& ring = profile.contours[remaining[k]].points;
                 for (size_t j = 0; j < ring.size(); j += 4) {
                     const double d = dist2(ring[j], pos);
-                    if (d < bestD) { bestD = d; pickIdx = k; }
+                    if (d < bestD) { 
+                        bestD = d; 
+                        pickIdx = k; 
+                    }
                 }
             }
         }
@@ -375,7 +427,9 @@ ImageProfile ContourOrganizer::planStrokes(
         remaining.erase(remaining.begin() + static_cast<std::ptrdiff_t>(pickIdx));
 
         const Contour& root = profile.contours[rootIdx];
-        if (root.points.empty()) continue;
+        if (root.points.empty()) {
+            continue;
+        }
 
         std::vector<size_t> kids;
         auto it = children.find(rootIdx);
@@ -395,15 +449,20 @@ ImageProfile ContourOrganizer::planStrokes(
             emitClosed(result, root.points, pos);
             for (size_t k : kids) {
                 const auto& child = profile.contours[k];
-                if (!child.points.empty()) emitClosed(result, child.points, pos);
+                if (!child.points.empty()) {
+                    emitClosed(result, child.points, pos);
+                }
             }
         }
         else if (mode == Mode::Skeleton) {
             std::vector<std::vector<Point>> rings{ root.points };
             for (size_t k : kids) {
                 const auto& child = profile.contours[k];
-                if (!child.points.empty()) rings.push_back(child.points);
+                if (!child.points.empty()) {
+                    rings.push_back(child.points);
+                }
             }
+
             emitSkeleton(result, rings, flipY, pos);
         }
         else { // Mode::Fill
@@ -412,7 +471,9 @@ ImageProfile ContourOrganizer::planStrokes(
             rings.push_back(root.points);
             for (size_t k : kids) {
                 const auto& child = profile.contours[k];
-                if (child.points.empty()) continue;
+                if (child.points.empty()) {
+                    continue;
+                }
                 emitClosed(result, child.points, pos);
                 rings.push_back(child.points);
             }

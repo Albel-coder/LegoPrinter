@@ -18,7 +18,7 @@ struct RouterConfig {
     //     most pen-up moves).
     double maxRetraceMm = 2.0;
 
-    bool flipY = true;   // true: ось Y станка направлена вверх
+    bool flipY = true;   // true: the machine's Y-axis points upward
 };
 
 struct PenStroke {
@@ -26,5 +26,5 @@ struct PenStroke {
     bool closed = false;
 };
 
-// Превращает граф скелета в штрихи в порядке печати.
+// Converts a skeleton graph into strokes in the order of printing.
 std::vector<PenStroke> routeStrokes(const SkeletonGraph& graph, const RouterConfig& config);

@@ -16,7 +16,10 @@ extern "C" {
     MOTION_COMPILER_API bool CompileImageProfiles(MotionCompilerHandle handle,
         const char* inputFilename,
         const char* outputFilename) {
-        if (!handle || !inputFilename || !outputFilename) return false;
+        if (!handle || !inputFilename || !outputFilename) {
+            return false;
+        }
+
         auto* compiler = static_cast<MotionCompiler*>(handle);
         return compiler->compileImageProfiles(inputFilename, outputFilename);
     }
@@ -24,18 +27,24 @@ extern "C" {
     MOTION_COMPILER_API bool CompileCode(MotionCompilerHandle handle,
         const char* inputFilename,
         const char* outputFilename) {
-        if (!handle || !inputFilename || !outputFilename) return false;
+        if (!handle || !inputFilename || !outputFilename) {
+            return false;
+        }
         auto* compiler = static_cast<MotionCompiler*>(handle);
         return compiler->compileCode(inputFilename, outputFilename);
     }
 
     MOTION_COMPILER_API bool LoadConfig(MotionCompilerHandle handle, const char* path) {
-        if (!handle || !path) return false;
+        if (!handle || !path) {
+            return false;
+        }
         return static_cast<MotionCompiler*>(handle)->loadConfig(path);
     }
 
     MOTION_COMPILER_API bool SaveConfig(MotionCompilerHandle handle, const char* path) {
-        if (!handle || !path) return false;
+        if (!handle || !path) {
+            return false;
+        }
         return static_cast<MotionCompiler*>(handle)->saveConfig(path);
     }
 

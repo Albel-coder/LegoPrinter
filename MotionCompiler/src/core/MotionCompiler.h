@@ -16,39 +16,39 @@ public:
         ContourOrganizer::Config organizer;
         GCodeConfig gcode;
 
-        // Масштаб (мм на пиксель). Если задан outputWidthMm — scale вычисляется.
+        // Scale (mm per pixel). If outputWidthMm is specified, the scale is calculated.
         double scale = 2.0;
         std::optional<double> outputWidthMm;
 
-        // Превью
+        // Preview
         std::string previewPath = "preview.png";
         bool generatePreview = true;
-        double previewPpm = 4.0;       // пикселей на мм
-        int previewMarginPx = 20;      // поля, px
-        int previewLineWidth = 2;      // толщина линии контура, px
-        int previewPointRadius = 2;    // радиус точки-вершины, px
+        double previewPpm = 4.0;       // pixels per mm
+        int previewMarginPx = 20;      // margins, px
+        int previewLineWidth = 2;      // outline stroke thickness, px
+        int previewPointRadius = 2;    // radius of the vertex point, px
     };
 
     MotionCompiler();
     explicit MotionCompiler(Config config);
     ~MotionCompiler();
 
-    // Полный конвейер: image -> field -> contours -> RDP -> order -> gcode.
-    // При успехе (и при generatePreview) пишет PNG-превью.
+    // Full pipeline: image -> field -> contours -> RDP -> order -> G-code.
+    // Upon success (and if generatePreview is enabled), it writes a PNG preview.
     bool compileImageProfiles(const std::string& inputImage,
         const std::string& outputGcode) const;
 
-    // Оставлено как заглушка для совместимости с C API.
+    // Left as a placeholder for compatibility with the C API.
     bool compileCode(const std::string& inputFilename,
         const std::string& outputFilename) const;
 
-    // --- I/O настроек ---
-    // Загружает настройки из INI-подобного файла в `this->config`.
-    // Неизвестные секции/ключи игнорируются, отсутствующие — сохраняют
-    // текущие значения. Возвращает false при ошибке открытия/парсинга.
+    // --- Settings I/O ---
+    // Loads settings from an INI-like file into this->config.
+    // Unknown sections/keys are ignored; missing ones retain their
+    // current values. Returns false if an error occurs during opening or parsing.
     bool loadConfig(const std::string& path);
 
-    // Сохраняет текущий `this->config` в INI-подобный файл.
+    // Saves the current this->config to an INI-like file.
     bool saveConfig(const std::string& path) const;
 
 private:

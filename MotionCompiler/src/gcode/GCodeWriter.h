@@ -7,11 +7,11 @@
 #include <vector>
 
 struct GCodeConfig {
-    // Скорости (мм/мин)
+    // Speeds (mm/min)
     double feedDraw = 16000.0; // was 8000.0
     double feedTravel = 16000.0; // was 8000.0
 
-    // Серво Z
+    // Servo Z
     double zUpAngle = 2.0;
     double zDownAngle = 0.0;
     int zUpDwellMs = 200;
@@ -21,10 +21,10 @@ struct GCodeConfig {
     int zDownExtraMs = 100;
     std::optional<double> zFeed;
 
-    // Порог "не поднимать перо" между контурами (мм)
+    // Do not lift the pen threshold between contours (mm)
     double minHopMm = 0.0;
 
-    // Только для шапки
+    // For the header only
     double widthMm = 0.0;
     double heightMm = 0.0;
     double rdpEpsilonMm = 1.0;

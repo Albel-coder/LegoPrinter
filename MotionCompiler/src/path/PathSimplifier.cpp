@@ -64,7 +64,9 @@ void PathSimplifier::rdp(const std::vector<Point>& input,
 
 std::vector<Point> PathSimplifier::simplifyOpen(
     const std::vector<Point>& points, double epsilon) {
-    if (points.size() < 3) return points;
+    if (points.size() < 3) {
+        return points;
+    }
     std::vector<Point> result;
     rdp(points, epsilon, result);
     return result;
@@ -72,9 +74,11 @@ std::vector<Point> PathSimplifier::simplifyOpen(
 
 std::vector<Point> PathSimplifier::simplifyClosed(
     const std::vector<Point>& P, double epsilon) {
-    if (P.size() < 4) return P;
+    if (P.size() < 4) {
+        return P;
+    }
 
-    // Индекс самой удалённой от P[0] точки.
+    // Index of the point farthest from P[0].
     size_t splitIdx = 0;
     double maxDistSq = -1.0;
     for (size_t i = 0; i < P.size(); ++i) {

@@ -18,9 +18,11 @@ namespace {
         int margin,
         int lineWidth,
         int pointRadius) {
-        if (strokes.contours.empty()) return;
+        if (strokes.contours.empty()) {
+            return;
+        }
 
-        // --- √раницы по фактическим точкам ---
+        // Boundaries based on actual points
         double minX = std::numeric_limits<double>::infinity();
         double maxX = -std::numeric_limits<double>::infinity();
         double minY = std::numeric_limits<double>::infinity();
@@ -34,13 +36,17 @@ namespace {
                 maxY = std::max(maxY, p.y);
             }
         }
-        if (!(minX <= maxX) || !(minY <= maxY)) return;
+        if (!(minX <= maxX) || !(minY <= maxY)) {
+            return;
+        }
 
         const int canvasW = static_cast<int>(std::ceil((maxX - minX) * ppm))
             + 2 * margin;
         const int canvasH = static_cast<int>(std::ceil((maxY - minY) * ppm))
             + 2 * margin;
-        if (canvasW <= 0 || canvasH <= 0) return;
+        if (canvasW <= 0 || canvasH <= 0) {
+            return;
+        }
 
         cv::Mat canvas(canvasH, canvasW, CV_8UC3, cv::Scalar(255, 255, 255));
 
@@ -48,14 +54,18 @@ namespace {
             const int x = static_cast<int>(std::lround((p.x - minX) * ppm)) + margin;
             const int y = static_cast<int>(std::lround((maxY - p.y) * ppm)) + margin;
             return cv::Point(x, y);
-            };
+        };
 
         for (const auto& c : strokes.contours) {
-            if (c.points.empty()) continue;
+            if (c.points.empty()) {
+                continue;
+            }
 
             std::vector<cv::Point> px;
             px.reserve(c.points.size());
-            for (const auto& p : c.points) px.push_back(toPx(p));
+            for (const auto& p : c.points) {
+                px.push_back(toPx(p));
+            }
 
             if (px.size() >= 2) {
                 cv::polylines(canvas,
@@ -81,7 +91,9 @@ bool MotionCompiler::compileImageProfiles(const std::string& inputImage,
     ImageProcessor imageProcessor(config.image);
 
     cv::Mat image;
-    if (!imageProcessor.loadImage(inputImage, image)) return false;
+    if (!imageProcessor.loadImage(inputImage, image)) {
+        return false;
+    }
 
     const double scale = config.outputWidthMm
         ? *config.outputWidthMm / static_cast<double>(image.cols)
@@ -92,14 +104,18 @@ bool MotionCompiler::compileImageProfiles(const std::string& inputImage,
     cv::Mat field = imageProcessor.buildField(image);
 
     ImageProfile profile = imageProcessor.extractContours(field, image, scale);
-    if (profile.contours.empty()) return false;
+    if (profile.contours.empty()) {
+        return false;
+    }
 
     PathSimplifier simplifier(config.path);
     ImageProfile simplified = simplifier.simplify(profile);
 
     ContourOrganizer organizer(config.organizer);
     ImageProfile strokes = organizer.planStrokes(simplified, config.image.flipY);
-    if (strokes.contours.empty()) return false;
+    if (strokes.contours.empty()) {
+        return false;
+    }
 
     GCodeConfig gcodeCfg = config.gcode;
     gcodeCfg.widthMm = wMm;
@@ -107,9 +123,11 @@ bool MotionCompiler::compileImageProfiles(const std::string& inputImage,
     gcodeCfg.rdpEpsilonMm = config.path.rdpEpsilonMm;
 
     GCodeWriter writer(gcodeCfg);
-    if (!writer.write(strokes, outputGcode)) return false;
+    if (!writer.write(strokes, outputGcode)) {
+        return false;
+    }
 
-    // ѕревью строим по »“ќ√ќ¬џћ штрихам Ч то, что реально печатаетс€.
+    // We generate the preview based on the FINAL strokes Ч what actually gets printed.
     if (config.generatePreview && !config.previewPath.empty()) {
         generatePreview(strokes, config.previewPath,
             config.previewPpm, config.previewMarginPx,

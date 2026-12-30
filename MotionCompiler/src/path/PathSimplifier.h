@@ -15,7 +15,7 @@ public:
     Contour simplify(const Contour& contour) const;
     ImageProfile simplify(const ImageProfile& profile) const;
 
-    // Public для тестов и для ContourOrganizer.
+    // Public for testing purposes and for ContourOrganizer.
     static double pointLineDistance(const Point& p, const Point& a, const Point& b);
     static std::vector<Point> simplifyOpen(const std::vector<Point>& points, double epsilon);
     static std::vector<Point> simplifyClosed(const std::vector<Point>& points, double epsilon);

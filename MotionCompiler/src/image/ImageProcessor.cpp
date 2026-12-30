@@ -1,4 +1,4 @@
-#include "ImageProcessor.h"
+п»ї#include "ImageProcessor.h"
 
 #include <opencv2/imgcodecs.hpp>
 #include <opencv2/imgproc.hpp>
@@ -11,7 +11,9 @@
 namespace {
 
     double polygonArea(const std::vector<Point>& P) {
-        if (P.size() < 3) return 0.0;
+        if (P.size() < 3) {
+            return 0.0;
+        }
         double sum = 0.0;
         for (size_t i = 0; i < P.size(); ++i) {
             const size_t j = (i + 1) % P.size();
@@ -20,20 +22,26 @@ namespace {
         return std::abs(sum) * 0.5;
     }
 
-    // Средний цвет «рисунка» в области контура.
-    // Маска — тонкая полоса вдоль контура (thickness = sampleThickness px),
-    // веса — значения field (насколько пиксель «чернильный»).
-    // Пиксели с весом < weightThreshold игнорируются.
-    // Если граничный семплинг ничего не дал — пробуем заполнить внутренность.
+    // Average color of the pattern within the contour area.
+    // The mask is a thin strip along the contour (thickness = sampleThickness px),
+    // and the weights are the values вЂ‹вЂ‹from the field (indicating how inky a pixel is).
+    // Pixels with a weight < weightThreshold are ignored.
+    // If sampling along the boundary yields no results, we attempt to fill the interior.
     Color computeContourColor(const std::vector<cv::Point>& contourOrig,
         const cv::Mat& colorImage,
         const cv::Mat& field,
         int sampleThickness,
         double weightThreshold) {
         Color result;
-        if (colorImage.empty() || field.empty()) return result;
-        if (colorImage.size() != field.size()) return result;
-        if (contourOrig.size() < 3) return result;
+        if (colorImage.empty() || field.empty()) {
+            return result;
+        }
+        if (colorImage.size() != field.size()) {
+            return result;
+        }
+        if (contourOrig.size() < 3) {
+            return result;
+        }
 
         auto sampleMask = [&](const cv::Mat& m) -> Color {
             Color res;
@@ -44,11 +52,15 @@ namespace {
                 const float* fRow = field.ptr<float>(y);
                 const cv::Vec3b* cRow = colorImage.ptr<cv::Vec3b>(y);
                 for (int x = 0; x < m.cols; ++x) {
-                    if (mRow[x] == 0) continue;
+                    if (mRow[x] == 0) {
+                        continue;
+                    }
                     const float w = fRow[x];
-                    if (w < weightThreshold) continue;
+                    if (w < weightThreshold) { 
+                        continue;                     
+                    }
                     const cv::Vec3b& c = cRow[x];
-                    // colorImage в OpenCV — BGR
+                    // colorImage in OpenCV - BGR
                     sumB += c[0] * w;
                     sumG += c[1] * w;
                     sumR += c[2] * w;
@@ -62,9 +74,9 @@ namespace {
                 res.b = static_cast<unsigned char>(std::clamp(sumB / sumW, 0.0, 255.0));
             }
             return res;
-            };
+        };
 
-        // 1) Граничный семплинг (полоса толщиной sampleThickness px).
+        // Boundary sampling (a strip with a thickness of sampleThickness px).
         cv::Mat mask = cv::Mat::zeros(field.size(), CV_8U);
         cv::drawContours(mask,
             std::vector<std::vector<cv::Point>>{contourOrig},
@@ -72,8 +84,8 @@ namespace {
 
         result = sampleMask(mask);
 
-        // 2) Fallback: если граничный семплинг ничего не дал,
-        //    пробуем заливку внутренней области контура.
+        // Fallback: if boundary sampling yields no results,
+        // try filling the interior area of вЂ‹вЂ‹the contour.
         if (result.r == 0 && result.g == 0 && result.b == 0) {
             cv::Mat filled = cv::Mat::zeros(field.size(), CV_8U);
             cv::fillPoly(filled,
@@ -95,7 +107,9 @@ ImageProcessor::ImageProcessor(Config config) : config(std::move(config)) {}
 
 bool ImageProcessor::loadImage(const std::string& filename, cv::Mat& image) const {
     image = cv::imread(filename, cv::IMREAD_UNCHANGED);
-    if (image.empty()) return false;
+    if (image.empty()) {
+        return false;
+    }
 
     if (image.depth() == CV_16U) {
         image.convertTo(image, CV_8U, 1.0 / 257.0);
@@ -132,7 +146,9 @@ bool ImageProcessor::loadImage(const std::string& filename, cv::Mat& image) cons
 }
 
 cv::Mat ImageProcessor::buildField(const cv::Mat& image) const {
-    if (image.empty()) return {};
+    if (image.empty()) {
+        return {};
+    }
 
     cv::Mat field;
 
@@ -205,7 +221,9 @@ ImageProfile ImageProcessor::extractContours(const cv::Mat& field,
     const cv::Mat& colorImage,
     double scale) const {
     ImageProfile result;
-    if (field.empty()) return result;
+    if (field.empty()) {
+        return result;
+    }
 
     const int H = field.rows;
     const int W = field.cols;
@@ -228,7 +246,9 @@ ImageProfile ImageProcessor::extractContours(const cv::Mat& field,
     cv::findContours(mask, cvContours, hierarchy,
         cv::RETR_CCOMP, cv::CHAIN_APPROX_NONE);
 
-    if (cvContours.empty()) return result;
+    if (cvContours.empty()) {
+        return result;
+    }
 
     const double k = scale / static_cast<double>(up);
     const double H_up = static_cast<double>(H) * up;
@@ -244,7 +264,9 @@ ImageProfile ImageProcessor::extractContours(const cv::Mat& field,
 
     for (size_t i = 0; i < cvContours.size(); ++i) {
         const auto& c = cvContours[i];
-        if (c.size() < 4) continue;
+        if (c.size() < 4) {
+            continue;
+        }
 
         Contour contour;
         contour.closed = true;
@@ -264,8 +286,8 @@ ImageProfile ImageProcessor::extractContours(const cv::Mat& field,
             contour.sourcePoints.push_back(pt);
             contour.points.push_back(pt);
 
-            // Округление вместо целочисленного деления — меньше
-            // смещение при семплинге цвета.
+            // Using rounding instead of integer division results in less
+            // offset during color sampling.
             contourOrig.emplace_back(
                 static_cast<int>(std::lround(static_cast<double>(p.x) / up)),
                 static_cast<int>(std::lround(static_cast<double>(p.y) / up)));
@@ -286,14 +308,20 @@ ImageProfile ImageProcessor::extractContours(const cv::Mat& field,
 
     std::unordered_map<size_t, int> srcToNew;
     for (auto& r : raw) {
-        if (r.contour.area < minArea) continue;
-        if (!config.printHoles && r.contour.parent >= 0) continue;
+        if (r.contour.area < minArea) {
+            continue;
+        }
+        if (!config.printHoles && r.contour.parent >= 0) {
+            continue;
+        }
         srcToNew[r.src] = static_cast<int>(result.contours.size());
         result.contours.push_back(std::move(r.contour));
     }
 
     for (auto& c : result.contours) {
-        if (c.parent < 0) continue;
+        if (c.parent < 0) {
+            continue;
+        }
         auto it = srcToNew.find(static_cast<size_t>(c.parent));
         c.parent = (it != srcToNew.end()) ? it->second : -1;
     }
