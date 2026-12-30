@@ -1,5 +1,5 @@
-# Плоттер: хаб только воспроизводит готовую траекторию.
-# Скорости, разгоны, углы, люфт, упреждение и паузы под ход пера считает хост.
+# Plotter: the hub merely executes a pre-calculated path.
+# Speeds, accelerations, ramps, backlash, look-ahead, and pauses during motion are all calculated by the host.
 from pybricks.hubs import TechnicHub
 from pybricks.pupdevices import Motor
 from pybricks.parameters import Port, Stop, Color
@@ -14,15 +14,15 @@ kbd_intr(-1)
 gc.collect()
 
 VERSION = 2
-CAP = 4096              # записей по 2 байта = 40 с движения
-REC_MS = 10             # длительность одной записи
-TICK_MS = 4             # как часто обновляем цель внутри записи
-MAX_LAG_MS = 30         # отстали сильнее - растягиваем время, путь не режем
+CAP = 4096              # of 2-byte records = 40, including movement
+REC_MS = 10             # duration of a single recording
+TICK_MS = 4             # how often we update the goal within an entry
+MAX_LAG_MS = 30         # if we’ve fallen further behind, we extend the timeframe—we don’t cut the path short
 SETTLE_TIMEOUT_MS = 250
 Z_SPEED = 400
 
 CMD_START, CMD_DATA = 0x10, 0x11
-EVENT = 0x80            # первый байт записи-события (dx = -128)
+EVENT = 0x80            # first byte of the event record (dx = -128)
 PEN_UP, PEN_DOWN, SYNC, END = 1, 2, 3, 4
 
 hub = TechnicHub()
@@ -40,9 +40,9 @@ motor_y.reset_angle(0)
 motor_z.reset_angle(0)
 
 buf = bytearray(CAP * 2)
-received = 0            # всего записей принято
-consumed = 0            # всего записей исполнено
-job = 0                 # номер задания, растёт на каждый START
+received = 0            # total records accepted
+consumed = 0            # total records processed
+job = 0                 # task number, increments with each START
 running = False
 end_seen = False
 expect_seq = 0
@@ -78,7 +78,7 @@ def handle(pkt):
 
     seq, count = pkt[1], pkt[2]
     if seq != expect_seq:
-        if seq != (expect_seq - 1) & 255:   # повтор уже принятого пакета молча игнорируем
+        if seq != (expect_seq - 1) & 255:   # silently ignore any retransmission of an already received packet
             say("E seq")
         return
     if received - consumed + count > CAP:
@@ -131,7 +131,7 @@ async def receiver():
 
 
 async def reporter():
-    # Накопительное подтверждение: потерянное или разрезанное сообщение не ломает поток
+    # Cumulative acknowledgment: a lost or split message does not break the stream
     while True:
         if running:
             say("A %d" % consumed)
@@ -139,7 +139,7 @@ async def reporter():
 
 
 async def settle(x, y):
-    # Выходит сразу, как только моторы на месте
+    # It comes out as soon as the motors are in place
     start = clock.time()
     while abs(x - motor_x.angle()) > sync_tol or abs(y - motor_y.angle()) > sync_tol:
         if clock.time() - start > SETTLE_TIMEOUT_MS:
@@ -151,7 +151,7 @@ async def settle(x, y):
 
 
 def pen(angle):
-    # Не ждём: время на ход Z уже заложено хостом в поток
+    # No waiting: the time for move Z has already been factored into the stream by the host
     motor_z.run_target(Z_SPEED, angle, then=Stop.HOLD, wait=False)
 
 
@@ -165,7 +165,7 @@ async def executor():
             continue
 
         my_job = job
-        # Траектория начинается в нуле моторов
+        # The trajectory begins at the motors' zero position
         if x or y:
             await motor_x.run_target(600, 0)
             await motor_y.run_target(600, 0)
@@ -174,7 +174,7 @@ async def executor():
 
         need = start_threshold
         ready = False
-        t0 = 0                              # время начала текущей записи
+        t0 = 0                              # start time of the current record
 
         while my_job == job:
             avail = received - consumed
@@ -186,7 +186,7 @@ async def executor():
                     await wait(5)
                 continue
             if not avail:
-                say("U %d" % consumed)      # буфер опустел: набираем запас заново
+                say("U %d" % consumed)      # buffer emptied: rebuilding the reserve
                 need = 200
                 ready = False
                 continue
@@ -200,7 +200,7 @@ async def executor():
                 if b == PEN_UP:
                     pen(z_up)
                 elif b == PEN_DOWN:
-                    # Страховка: обычно моторы уже на месте и ожидания нет
+                    # Insurance: usually the motors are already on-site, so there’s no waiting around
                     if abs(x - motor_x.angle()) > sync_tol or abs(y - motor_y.angle()) > sync_tol:
                         await settle(x, y)
                         t0 = clock.time()
@@ -221,7 +221,7 @@ async def executor():
             if b > 127:
                 b -= 256
 
-            # Цель берётся по часам: задержки от приёма BLE не копятся в рывки
+            # The target is acquired on a clock-based schedule: delays from BLE reception do not accumulate into jerky movements
             elapsed = clock.time() - t0
             if elapsed >= REC_MS:
                 x += a
