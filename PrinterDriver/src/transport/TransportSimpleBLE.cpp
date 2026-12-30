@@ -16,7 +16,9 @@ TransportSimpleBLE::~TransportSimpleBLE() {
 
 bool TransportSimpleBLE::snapshotPeripheral(SimpleBLE::Peripheral& out) const {
     std::lock_guard<std::mutex> lock(stateMutex);
-    if (!peripheral.initialized()) return false;
+    if (!peripheral.initialized()) {
+        return false;
+    }
     out = peripheral;
     return true;
 }
@@ -118,10 +120,16 @@ bool TransportSimpleBLE::disconnect() {
         std::lock_guard<std::mutex> lock(stateMutex);
         if (peripheral.initialized()) {
             p = peripheral;
-            try { wasConnected = p.is_connected(); }
-            catch (...) { wasConnected = false; }
+            try { 
+                wasConnected = p.is_connected(); 
+            }
+            catch (...) { 
+                wasConnected = false; 
+            }
         }
-        for (const auto& kv : subscriptions) keys.push_back(kv.first);
+        for (const auto& kv : subscriptions) {
+            keys.push_back(kv.first);
+        }
     }
 
     if (wasConnected) {
@@ -168,7 +176,9 @@ bool TransportSimpleBLE::disconnect() {
 
 bool TransportSimpleBLE::isConnected() {
     SimpleBLE::Peripheral p;
-    if (!snapshotPeripheral(p)) return false;
+    if (!snapshotPeripheral(p)) {
+        return false;
+    }
     try {
         return p.is_connected();
     }
@@ -198,9 +208,13 @@ std::vector<Characteristic> TransportSimpleBLE::getCharacteristics(const std::st
 
 bool TransportSimpleBLE::read(const Characteristic& characteristic, std::vector<uint8_t>& out) {
     SimpleBLE::Peripheral p;
-    if (!snapshotPeripheral(p)) return false;
+    if (!snapshotPeripheral(p)) {
+        return false;
+    }
     try {
-        if (!p.is_connected()) return false;
+        if (!p.is_connected()) {
+            return false;
+        }
         out = p.read(characteristic.serviceUUid, characteristic.characteristicUuid);
         return true;
     }
@@ -210,8 +224,9 @@ bool TransportSimpleBLE::read(const Characteristic& characteristic, std::vector<
 }
 
 bool TransportSimpleBLE::write(const Characteristic& characteristic, const uint8_t* data, size_t length, bool withResponse) {
-    // write_request блокируетс€ на врем€ ответа (RTT, дес€тки мс). –аньше шЄл под
-    // stateMutex, а dispatchNotification() брал тот же мьютекс Ч уведомлени€ хаба сто€ли всЄ это врем€.
+    // write_request blocks for the duration of the response (RTT, tens of ms). Previously, it was
+    // executed under stateMutex, and dispatchNotification() would acquire the same mutexЧ
+    // meaning hub notifications were stalled the entire time.
     SimpleBLE::Peripheral p;
     if (!snapshotPeripheral(p)) {
         LOG_ERROR("TransportSimpleBLE::write: peripheral not connected");
@@ -249,10 +264,14 @@ bool TransportSimpleBLE::write(const Characteristic& characteristic, const uint8
 
 bool TransportSimpleBLE::subscribe(const Characteristic& characteristic, DataCallback callback) {
     SimpleBLE::Peripheral p;
-    if (!snapshotPeripheral(p)) return false;
+    if (!snapshotPeripheral(p)) {
+        return false;
+    }
 
     try {
-        if (!p.is_connected()) return false;
+        if (!p.is_connected()) {
+            return false;
+        }
         CharKey key{ characteristic.serviceUUid, characteristic.characteristicUuid };
         {
             std::lock_guard<std::mutex> lock(stateMutex);
@@ -262,7 +281,7 @@ bool TransportSimpleBLE::subscribe(const Characteristic& characteristic, DataCal
         p.notify(characteristic.serviceUUid, characteristic.characteristicUuid,
             [this, characteristic](const std::vector<uint8_t>& data) {
                 dispatchNotification(characteristic, data);
-            });
+        });
 
         return true;
     }
@@ -273,10 +292,14 @@ bool TransportSimpleBLE::subscribe(const Characteristic& characteristic, DataCal
 
 bool TransportSimpleBLE::unsubscribe(const Characteristic& characteristic) {
     SimpleBLE::Peripheral p;
-    if (!snapshotPeripheral(p)) return false;
+    if (!snapshotPeripheral(p)) {
+        return false;
+    }
 
     try {
-        if (!p.is_connected()) return false;
+        if (!p.is_connected()) {
+            return false;
+        }
         CharKey key{ characteristic.serviceUUid, characteristic.characteristicUuid };
         {
             std::lock_guard<std::mutex> lock(stateMutex);
@@ -334,7 +357,7 @@ void TransportSimpleBLE::scanWorker(int timeoutSeconds) {
                 const std::string address = device.address;
                 auto it = std::find_if(scanResults.begin(), scanResults.end(), [&](const DeviceInfo& otherDevice) {
                     return otherDevice.address == address;
-                    });
+                });
 
                 if (it == scanResults.end()) {
                     scanResults.push_back(std::move(device));
@@ -342,7 +365,7 @@ void TransportSimpleBLE::scanWorker(int timeoutSeconds) {
 
                 discoveredPeripherals[address] = scannedPeripheral;
             }
-            });
+        });
 
         adapter.scan_start();
 
@@ -360,7 +383,8 @@ void TransportSimpleBLE::scanWorker(int timeoutSeconds) {
         try {
             adapter.scan_stop();
         }
-        catch (...) {}
+        catch (...) 
+        {}
     }
 
     scanning = false;
@@ -369,7 +393,9 @@ void TransportSimpleBLE::scanWorker(int timeoutSeconds) {
 bool TransportSimpleBLE::findPeripheralByAddress(const std::string& address, SimpleBLE::Peripheral& out) {
     try {
         auto adapters = SimpleBLE::Adapter::get_adapters();
-        if (adapters.empty()) return false;
+        if (adapters.empty()) {
+            return false;
+        }
 
         SimpleBLE::Adapter localAdapter = adapters[0];
         localAdapter.scan_start();
@@ -395,7 +421,9 @@ bool TransportSimpleBLE::findPeripheralByAddress(const std::string& address, Sim
 
 void TransportSimpleBLE::cacheServicesAndCharacteristics() {
     SimpleBLE::Peripheral p;
-    if (!snapshotPeripheral(p)) return;
+    if (!snapshotPeripheral(p)) {
+        return;
+    }
 
     std::vector<std::string> services;
     std::map<std::string, std::vector<Characteristic>> chars;
@@ -410,7 +438,8 @@ void TransportSimpleBLE::cacheServicesAndCharacteristics() {
             chars[service.uuid()] = std::move(list);
         }
     }
-    catch (...) {}
+    catch (...) 
+    {}
 
     std::lock_guard<std::mutex> lock(stateMutex);
     cachedServices = std::move(services);

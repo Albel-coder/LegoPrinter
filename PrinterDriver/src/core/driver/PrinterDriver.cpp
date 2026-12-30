@@ -12,7 +12,9 @@
 namespace {
     static std::vector<uint8_t> readBinaryFile(const std::string& path) {
         std::ifstream file(path, std::ios::binary);
-        if (!file.is_open()) return {};
+        if (!file.is_open()) {
+            return {};
+        }
         return { std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>() };
     }
 
@@ -44,7 +46,9 @@ bool PrinterDriver::isLegoHub(const DeviceInfo& device) const {
     }
     const std::string& name = device.name;
     for (const auto& hint : config.driver.legoNameHints) {
-        if (name.find(hint) != std::string::npos) return true;
+        if (name.find(hint) != std::string::npos) {
+            return true;
+        }
     }
     return false;
 }
@@ -53,20 +57,25 @@ std::vector<DeviceInfo> PrinterDriver::filterAndSortHubs(const std::vector<Devic
     std::vector<DeviceInfo> out;
     out.reserve(input.size());
     for (const auto& device : input) {
-        if (!legoOnly || isLegoHub(device)) out.push_back(device);
+        if (!legoOnly || isLegoHub(device)) {
+            out.push_back(device);
+        }
     }
+
     std::sort(out.begin(), out.end(), [](const DeviceInfo& a, const DeviceInfo& b) {
         return a.rssi > b.rssi;
-        });
+    });
     return out;
 }
 
 void PrinterDriver::rememberHub(const DeviceInfo& device) {
-    if (device.address.empty()) return;
+    if (device.address.empty()) {
+        return;
+    }
 
     auto it = std::find_if(recentHubs.begin(), recentHubs.end(), [&](const DeviceInfo& other) {
         return other.address == device.address;
-        });
+    });
 
     if (it != recentHubs.end()) {
         *it = device;
@@ -84,8 +93,12 @@ void PrinterDriver::rememberHub(const DeviceInfo& device) {
 }
 
 std::string PrinterDriver::resolveAddress(const std::string& address) const {
-    if (!address.empty()) return address;
-    if (!lastKnownAddress.empty()) return lastKnownAddress;
+    if (!address.empty()) {
+        return address;
+    }
+    if (!lastKnownAddress.empty()) {
+        return lastKnownAddress;
+    }
     return {};
 }
 
@@ -139,18 +152,24 @@ bool PrinterDriver::connectAuto(int timeoutMs, bool legoOnly) {
         if (!lastKnownAddress.empty()) {
             auto it = std::find_if(current.begin(), current.end(), [&](const DeviceInfo& d) {
                 return d.address == lastKnownAddress;
-                });
+            });
             if (it != current.end()) {
                 transport->stopScan();
-                if (connect(it->address)) return true;
+                if (connect(it->address)) {
+                    return true;
+                }
                 tried.push_back(it->address);
             }
         }
 
         for (const auto& device : current) {
-            if (std::find(tried.begin(), tried.end(), device.address) != tried.end()) continue;
+            if (std::find(tried.begin(), tried.end(), device.address) != tried.end()) {
+                continue;
+            }
             transport->stopScan();
-            if (connect(device.address)) return true;
+            if (connect(device.address)) {
+                return true;
+            }
             tried.push_back(device.address);
             if (!transport->startScan(scanSeconds)) {
                 LOG_ERROR("Failed to restart scan during connectAuto");

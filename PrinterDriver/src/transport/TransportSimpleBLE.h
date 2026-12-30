@@ -45,7 +45,9 @@ private:
         std::string characteristicUuid;
 
         bool operator<(const CharKey& o) const {
-            if (serviceUuid != o.serviceUuid) return serviceUuid < o.serviceUuid;
+            if (serviceUuid != o.serviceUuid) {
+                return serviceUuid < o.serviceUuid;
+            }
             return characteristicUuid < o.characteristicUuid;
         }
     };
@@ -53,7 +55,7 @@ private:
     bool snapshotPeripheral(SimpleBLE::Peripheral& out) const;
     bool findPeripheralByAddress(const std::string& address, SimpleBLE::Peripheral& out);
     void cacheServicesAndCharacteristics();
-    void clearCacheLocked();                            // без мьютекса; вызывать под stateMutex
+    void clearCacheLocked();                            // without a mutex; call while holding stateMutex
     void dispatchNotification(const Characteristic& characteristic, const std::vector<uint8_t>& data);
     void scanWorker(int timeoutSeconds);
 

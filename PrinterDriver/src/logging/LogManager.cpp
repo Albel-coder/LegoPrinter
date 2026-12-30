@@ -45,7 +45,9 @@ void LogManager::logV(LogCategory category, const char* format, va_list args) no
         tm_buf.tm_hour, tm_buf.tm_min, tm_buf.tm_sec,
         (long long)ms.count(),
         temp);
-    if (len <= 0) return;   // formatting error
+    if (len <= 0) {
+        return;   // formatting error
+    }
 
     // Reserve a slot in the ring buffer (atomically)
     size_t writeIdx = writeIndex.fetch_add(1, std::memory_order_acq_rel);
@@ -75,14 +77,18 @@ const char* LogManager::getLogEntry(int index, LogCategory* outCategory) const n
     size_t readIdx = readIndex.load(std::memory_order_acquire);
     size_t writeIdx = writeIndex.load(std::memory_order_acquire);
     size_t available = writeIdx - readIdx;
-    if (available > MAX_ENTRIES) available = MAX_ENTRIES;
+    if (available > MAX_ENTRIES) {
+        available = MAX_ENTRIES;
+    }
 
-    if (index < 0 || static_cast<size_t>(index) >= available)
+    if (index < 0 || static_cast<size_t>(index) >= available) {
         return "";
+    }
 
     size_t idx = (readIdx + index) % MAX_ENTRIES;
-    if (outCategory)
+    if (outCategory) {
         *outCategory = buffer[idx].category;
+    }
     return buffer[idx].message;
 }
 

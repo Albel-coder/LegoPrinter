@@ -128,8 +128,9 @@ FORCE_INLINE void Log(const char* format, ...) noexcept {
     }
     else {
         // Runtime check (fast)
-        if (!gLog.isEnabled(Category))
+        if (!gLog.isEnabled(Category)) {
             return;
+        }
 
         va_list args;
         va_start(args, format);
